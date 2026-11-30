@@ -45,7 +45,7 @@ private:
     int colorMode = 0;
     bool paused = false, turbo = false;
     int speedIdx = 0;
-    bool showHelp = true, showGraphs = true;
+    bool showHelp = true, showGraphs = true, showSocial = true;
 
     // Arbre phylogénétique
     bool showTree = false, treeLivingOnly = true;
@@ -72,7 +72,8 @@ private:
     void drawWorld();
     void drawCreature(const Creature& c, bool detail);
     void drawHUD();
-    void drawEvents(float x, float y);
+    float drawEvents(float x, float y);  // retourne la hauteur occupée
+    void drawObservatory(float x, float y);
     void drawGraphs(Rectangle r);
     void drawSpeciesPanel(Rectangle r);
     void drawInspector(const Creature& c, Rectangle r);

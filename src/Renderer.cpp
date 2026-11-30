@@ -42,7 +42,7 @@ Renderer::Renderer(World& world, bool uncapped) : w(world) {
                                 "/System/Library/Fonts/Supplemental/Verdana.ttf", "/Library/Fonts/Arial.ttf"};
     std::vector<int> cps;
     for (int c = 32; c < 256; ++c) cps.push_back(c);
-    for (int c : {0x2014, 0x2013, 0x2020, 0x2605, 0x2604, 0x2192, 0x2022}) cps.push_back(c);
+    for (int c : {0x2014, 0x2013, 0x2020, 0x2605, 0x2604, 0x2192, 0x2022, 0x2030, 0x2026, 0x2190}) cps.push_back(c);
     for (const char* p : candidates) {
         if (FileExists(p)) {
             font = LoadFontEx(p, 32, cps.data(), (int)cps.size());
@@ -246,6 +246,7 @@ void Renderer::handleInput() {
     if (IsKeyPressed(KEY_H)) showHelp = !showHelp;
     if (IsKeyPressed(KEY_G)) showGraphs = !showGraphs;
     if (IsKeyPressed(KEY_P)) { showTree = !showTree; treeHover = -1; }
+    if (IsKeyPressed(KEY_O)) showSocial = !showSocial;
     if (showTree && IsKeyPressed(KEY_L)) { treeLivingOnly = !treeLivingOnly; treeScroll = 0; }
     if (IsKeyPressed(KEY_F)) follow = !follow && selectedId != 0;
     if (IsKeyPressed(KEY_HOME) || IsKeyPressed(KEY_ZERO)) { follow = false; fitCamera(); }
@@ -354,6 +355,8 @@ void Renderer::updateFoodTexture() {
         const Color s0 = soilPx[k];
         float r = s0.r + (leafR - s0.r) * tp, g = s0.g + (leafG - s0.g) * tp, b = s0.b + (leafB - s0.b) * tp;
         r += (fleshR - r) * tm; g += (fleshG - g) * tm; b += (fleshB - b) * tm;
+        float tk = 0.35f * std::min(1.f, w.marks[k] / w.cfg.markMax);  // marques au sol : violet
+        r += (150 - r) * tk; g += (90 - g) * tk; b += (220 - b) * tk;
         foodPx[k] = {(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
     }
     foodCur ^= 1;
@@ -380,14 +383,15 @@ void Renderer::drawCreature(const Creature& c, bool detail) {
         sprite(SPR_BODY, p, half, 0, col);
         return;
     }
-    if (c.signal > 0.25f) {
-        float g = r + 2.f + 5.f * c.signal;
+    if (c.signal[0] > 0.25f) {
+        float g = r + 2.f + 5.f * c.signal[0];
         sprite(SPR_GLOW, p, g, 0, Fade(col, 0.35f));
     }
     sprite(SPR_BODY, p, half, 0, col);
     if (c.g.diet > 0.55f) sprite(SPR_FANGS, p, half, deg, {255, 230, 230, 255});
     else sprite(SPR_NOSE, p, half, deg, WHITE);
     if (c.attacking) sprite(SPR_RING, p, half, 0, {255, 60, 60, 255});
+    else if (c.giving) sprite(SPR_RING, p, half, 0, {255, 215, 80, 255});  // don en cours
 }
 
 void Renderer::drawWorld() {
@@ -477,21 +481,81 @@ void Renderer::drawHUD() {
     else drawSpeciesPanel(right);
 
     if (showGraphs) drawGraphs({12, sh - 190, sw - 24, 178});
-    drawEvents(12, 172);
+    float evH = drawEvents(12, 172);
+    if (showSocial) drawObservatory(12, 172 + evH + (evH > 0 ? 10.f : 0.f));
 }
 
-void Renderer::drawEvents(float x, float y) {
+float Renderer::drawEvents(float x, float y) {
     int n = std::min<int>(7, (int)w.events.size());
-    if (n == 0) return;
+    if (n == 0) return 0.f;
     float h = 30 + n * 20.f;
     panel({x, y, 470, h});
     text("Chronique", x + 14, y + 8, 16, C_ACCENT);
     for (int i = 0; i < n; ++i) {
         const Event& e = w.events[i];
-        Color c = i == 0 ? C_TEXT : C_DIM;
+        Color c = i == 0 ? C_TEXT : (e.text.rfind("★", 0) == 0 ? C_ACCENT : C_DIM);
         std::string line = "[" + std::to_string(e.tick) + "] " + e.text;
-        while (line.size() > 4 && textWidth(line, 14) > 440) line = line.substr(0, line.size() - 4) + "…";
+        if (textWidth(line, 14) > 440) {
+            while (line.size() > 4 && textWidth(line + "…", 14) > 440) {
+                line.pop_back();
+                while (!line.empty() && ((unsigned char)line.back() & 0xC0) == 0x80) line.pop_back();  // UTF-8
+                if (!line.empty() && ((unsigned char)line.back() & 0xC0) == 0xC0) line.pop_back();
+            }
+            line += "…";
+        }
         text(line, x + 14, y + 30 + i * 20.f, 14, c);
+    }
+    return h;
+}
+
+void Renderer::drawObservatory(float x, float y) {
+    const auto& h = w.history;
+    if (h.empty()) return;
+    const StatSample& s = h.back();
+    const float pw = 470, rowH = 34;
+    struct Row {
+        const char* label;
+        std::string value;
+        float (*series)(const StatSample&);
+        float maxV;
+        Color col;
+    };
+    auto pct = [](float v) { return fmt("%.0f %%", 100.0 * v); };
+    std::vector<Row> rows = {
+        {"Vie en groupe", fmt("parenté ×%.1f", s.kinAggregation) + fmt("  (tous ×%.1f)", s.allAggregation),
+         [](const StatSample& q) { return q.kinAggregation; }, 6.f, C_HERB},
+        {"Chasse à plusieurs", pct(s.coopKill) + "  des mises à mort",
+         [](const StatSample& q) { return q.coopKill; }, 1.f, C_CARN},
+        {"Attaques sur les siens", pct(s.intraAttack) + "  (hasard " + pct(s.contactKin) + ")",
+         [](const StatSample& q) { return q.intraAttack; }, 1.f, {240, 140, 90, 255}},
+        {"Dons", fmt("%.1f ‰", s.giftRate) + "  · aux siens " + pct(s.giftKin) + " · réciproques " + pct(s.giftReciprocal),
+         [](const StatSample& q) { return q.giftRate; }, 10.f, {250, 205, 90, 255}},
+        {"Sens des signaux", fmt("%.2f", s.signalMeaning) + "  (0 = bruit, 1 = parfait)",
+         [](const StatSample& q) { return q.signalMeaning; }, 1.f, C_SPEC},
+        {"Marquage du sol", pct(s.markRate) + "  des créatures",
+         [](const StatSample& q) { return q.markRate; }, 1.f, {170, 120, 240, 255}},
+    };
+    float ph = 54 + rows.size() * rowH;
+    panel({x, y, pw, ph});
+    text("Observatoire social", x + 14, y + 8, 16, C_ACCENT);
+    std::string ms = "jalons " + std::to_string(w.milestonesDone()) + " / " + std::to_string(w.milestonesTotal());
+    text(ms, x + pw - 14 - textWidth(ms, 13), y + 11, 13, w.milestonesDone() ? C_ACCENT : C_DIM);
+    text("indicateurs mesurés, jamais imposés · O pour masquer", x + 14, y + 28, 12, C_DIM);
+    const int n = std::min<int>((int)h.size(), 160);
+    const size_t start = h.size() - n;
+    const float sx = x + pw - 14 - 150, sw = 150;
+    for (size_t r = 0; r < rows.size(); ++r) {
+        float ry = y + 50 + r * rowH;
+        text(rows[r].label, x + 14, ry, 14, C_TEXT);
+        text(rows[r].value, x + 14, ry + 16, 12, C_DIM);
+        DrawRectangleRec({sx, ry + 2, sw, rowH - 8}, {30, 34, 48, 160});
+        for (int i = 1; i < n; ++i) {
+            float a = clampf(rows[r].series(h[start + i - 1]) / rows[r].maxV, 0, 1);
+            float b = clampf(rows[r].series(h[start + i]) / rows[r].maxV, 0, 1);
+            float x0 = sx + sw * (i - 1) / (float)(n - 1), x1 = sx + sw * i / (float)(n - 1);
+            float y0 = ry + rowH - 7 - a * (rowH - 10), y1 = ry + rowH - 7 - b * (rowH - 10);
+            DrawLineV({x0, y0}, {x1, y1}, rows[r].col);
+        }
     }
 }
 
@@ -608,6 +672,13 @@ void Renderer::drawInspector(const Creature& c, Rectangle r) {
     row("Sexualité", fmt("%.0f%%", c.g.sexual * 100));
     row("Taux de mutation", fmt("%.3f", c.g.mutRate));
     row("Descendants / proies", std::to_string(c.children) + " / " + std::to_string(c.kills));
+    {
+        int friends = 0, foes = 0;
+        for (const auto& m : c.mem)
+            if (m.id && std::fabs(m.score) > 0.02f) { friends += m.score > 0; foes += m.score < 0; }
+        row("Dons / souvenirs", std::to_string(c.gifts) + " / " + std::to_string(friends) + " amis, " +
+                                    std::to_string(foes) + " ennemis");
+    }
     if (sp.parent >= 0) row("Espèce mère", w.species[sp.parent].name);
     y += 6;
     text(follow ? "F : arrêter de suivre   ·   X : désélectionner" : "F : suivre   ·   X : désélectionner", x, y, 13,
@@ -850,6 +921,7 @@ void Renderer::drawHelp() {
         "N                   +50 organismes primordiaux",
         "R                   nouveau monde",
         "P                   arbre phylogénétique",
+        "O                   observatoire social",
         "G / H               graphiques / cette aide",
     };
     const int n = sizeof(lines) / sizeof(*lines);

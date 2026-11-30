@@ -98,10 +98,36 @@ Un trait vertical la relie à l'espèce mère au moment de la séparation. La li
 - Survoler une espèce affiche sa fiche, et un clic suit un de ses individus vivants dans le monde.
 - `./genese --tree` ouvre directement sur l'arbre.
 
+## Vers des animaux sociaux ? (`O`)
+
+Objectif à long terme : voir si des comportements **sociaux, voire politiques**, peuvent émerger par la seule évolution.
+La règle : **on ne programme aucun comportement**. On donne seulement au monde une physique qui les *rend possibles*.
+
+**Ce que le monde permet** (rien n'oblige à s'en servir) :
+
+| Possibilité | Ce que l'évolution doit découvrir |
+|---|---|
+| **Donner** de l'énergie à la créature au contact (10 % perdus) | altruisme, réciprocité, corruption… ou rien |
+| **Mémoire individuelle** (4 souvenirs : qui m'a aidé, qui m'a attaqué), perçue quand on revoit l'individu | confiance, rancune, alliances |
+| **Trois canaux de chant** entendus tout autour (le canal A est aussi visible) | alarmes, ralliement, vocabulaire |
+| **Marquage durable du sol**, que les autres sentent | pistes, territoires |
+| **Curée partagée** : une proie est dévorée par tous ceux qui la frappaient quand elle est tombée | chasse en meute |
+
+Le cerveau compte maintenant **16 neurones** récurrents, **28 sens** et **10 actions**, soit 890 poids.
+
+**L'observatoire** mesure sans intervenir, et compare toujours au hasard :
+vie en groupe (voisins de même espèce par rapport à une répartition aléatoire), chasses à plusieurs, attaques sur les siens (par rapport à la part de contacts avec la parenté), dons (à qui, et s'ils sont réciproques), sens des signaux (corrélation entre ce qu'on émet et ce qu'on vit), marquage.
+Huit **jalons** sont annoncés dans la chronique quand un comportement évolué (après le tick 20 000) tient au moins 1 000 ticks.
+Ce sont des indicateurs, pas des preuves : un signal corrélé à la situation n'est pas forcément *compris* par ceux qui le reçoivent.
+
+**Premier essai, 300 000 ticks** (graine 42) : vers le tick 100 000, une phase de **solidarité** apparaît. Les créatures épargnent leur parenté (36 % des attaques, alors qu'elle représente 94 % des contacts) et leurs signaux sont liés à la situation (0,54).
+Puis la population s'effondre, et **les prédateurs s'éteignent** vers le tick 175 000. Sans menace, l'évolution aboutit à de petits herbivores rapides et presque aveugles, et les comportements sociaux retombent au niveau du hasard.
+Leçon : la vie sociale a besoin d'un **écosystème durablement tendu**, où les prédateurs ne disparaissent pas.
+
 ## Commandes
 
 Espace pause · `+`/`-` vitesse · `T` turbo · molette/clic droit caméra · clic inspecter · `Tab` plus longue lignée ·
-`F` suivre (on passe automatiquement à la descendance quand l'individu meurt) · `P` arbre phylogénétique · `C` couleurs · `M` météorite · `N` +50 organismes · `R` nouveau monde · `G`/`H` graphiques/aide
+`F` suivre (on passe automatiquement à la descendance quand l'individu meurt) · `P` arbre phylogénétique · `O` observatoire social · `C` couleurs · `M` météorite · `N` +50 organismes · `R` nouveau monde · `G`/`H` graphiques/aide
 
 ## Architecture
 
@@ -123,5 +149,6 @@ src/main.cpp       options, mode headless
 3. ~~Arbre phylogénétique~~ ✓. Reste à ajouter un zoom temporel et l'effectif de chaque espèce au fil du temps (diagramme en fuseaux).
 4. **Cerveaux à topologie évolutive** (type NEAT) et organes sensoriels plus riches (odorat, son).
 5. **Plantes vivantes** qui évoluent elles aussi (coévolution).
+5 bis. **Stabilité de l'écosystème** sur de très longues durées, pour que les prédateurs ne s'éteignent pas (mondes plus grands, refuges, migrations) : c'est la condition pour que la vie sociale persiste.
 6. **Multicellularité** : des cellules qui s'agrègent et se spécialisent.
 7. **Mesures d'évolution ouverte** (activité évolutive de Bedau-Packard), pour savoir si la complexité continue de croître.

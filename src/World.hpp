@@ -20,10 +20,34 @@ struct Creature {
     float angle = 0.f, vel = 0.f;
     float energy = 0.f, health = 1.f;
     int age = 0, cooldown = 0;
-    float signal = 0.f;
-    int children = 0, kills = 0;
+    float signal[NCHAN] = {0.f, 0.f, 0.f};  // A visible+audible, B et C audibles
+    int children = 0, kills = 0, gifts = 0;
 
-    bool alive = true, eating = false, attacking = false;
+    // Mémoire individuelle : qui m'a aidé, qui m'a attaqué
+    struct Memory {
+        uint32_t id = 0;
+        float score = 0.f;  // > 0 bienfaiteur, < 0 agresseur
+    };
+    static constexpr int MEMORY_SLOTS = 4;
+    Memory mem[MEMORY_SLOTS];
+    float recall(uint32_t who) const {
+        for (const auto& m : mem)
+            if (m.id == who) return m.score;
+        return 0.f;
+    }
+    void remember(uint32_t who, float delta) {
+        int slot = 0;
+        for (int k = 0; k < MEMORY_SLOTS; ++k) {
+            if (mem[k].id == who) { slot = k; goto found; }
+            if (std::fabs(mem[k].score) < std::fabs(mem[slot].score)) slot = k;  // le plus oublié
+        }
+        mem[slot] = {who, 0.f};
+    found:
+        mem[slot].score = clampf(mem[slot].score + delta, -1.f, 1.f);
+    }
+
+    bool alive = true, eating = false, attacking = false, giving = false;
+    uint64_t killTick = 0;
     bool consumed = false;       // dévoré par un prédateur (sa chair a déjà été répartie)
     int target = -1, mate = -1;  // indices valables pendant un tick
     // Observatoire : ce que la créature a vécu ce tick-ci (calculé en perception)
@@ -67,6 +91,7 @@ struct StatSample {
     float giftKin = 0;         // part des dons faits à sa propre espèce
     float giftReciprocal = 0;  // part des dons faits à un bienfaiteur dont on se souvient
     float markRate = 0;        // part des créatures qui marquent le sol
+    float contactKin = 0;      // HASARD : part des contacts qui se font avec sa propre espèce
     int attacks = 0, kills = 0, gifts = 0;
 };
 
@@ -83,6 +108,12 @@ class World {
 public:
     explicit World(const Config& cfg);
     int threadCount() const { return pool->size(); }
+    int milestonesDone() const {
+        int n = 0;
+        for (const auto& m : milestones) n += m.done ? 1 : 0;
+        return n;
+    }
+    int milestonesTotal() const { return (int)milestones.size(); }
     void reset(uint64_t seed);
     void step();
 
@@ -105,6 +136,7 @@ public:
 
     int gw = 0, gh = 0;  // dimensions du champ de nourriture
     std::vector<float> plant, meat, fertility;
+    std::vector<float> marks;  // marques déposées par les créatures (stigmergie)
 
     std::vector<Creature> creatures;
     std::vector<Species> species;
@@ -171,11 +203,31 @@ private:
     // Instantané compact (ordre de la grille) de ce que les voisins perçoivent :
     // la perception lit ces tableaux contigus au lieu de structures Creature de 2 Ko.
     struct Snap {
-        float x, y, radius, size, signal, diet;
+        float x, y, radius, size, diet;
+        float signal[NCHAN];
         int species;
         uint32_t id;
     };
     std::vector<Snap> snap;
+
+    // Combats du tick : la curée est partagée entre tous ceux qui frappaient la proie
+    struct Strike {
+        int attacker, target;
+        float damage;
+    };
+    std::vector<Strike> strikes;
+    std::vector<int> killed;
+    std::vector<char> killedCoop;  // un autre chasseur avait frappé la proie dans les 30 derniers ticks
+    void shareCarcasses();
+
+    // Jalons sociaux (annoncés une seule fois, après un seuil tenu dans la durée)
+    struct Milestone {
+        const char* text;
+        int streak = 0;
+        bool done = false;
+    };
+    std::vector<Milestone> milestones;
+    void checkMilestones(const StatSample& s);
 
     std::unique_ptr<ThreadPool> pool;
     std::vector<Birth> births;

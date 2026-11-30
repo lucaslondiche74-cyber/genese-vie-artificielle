@@ -9,10 +9,14 @@ const char* const INPUT_NAMES[NIN] = {
     "Taille G", "Taille C", "Taille D",
     "Parent G", "Parent C", "Parent D",
     "Signal G", "Signal C", "Signal D",
-    "Énergie", "Santé", "Nourr. ici", "Horloge", "Vitesse"};
+    "Énergie", "Santé", "Nourr. ici", "Horloge", "Vitesse",
+    "Mémoire G", "Mémoire C", "Mémoire D",
+    "Ouïe A", "Ouïe B", "Ouïe C",
+    "Odeur dev.", "Odeur ici"};
 
 const char* const OUTPUT_NAMES[NOUT] = {
-    "Tourner", "Avancer", "Manger", "Attaquer", "Reproduire", "Signal"};
+    "Tourner", "Avancer", "Manger", "Attaquer", "Reproduire",
+    "Signal A", "Donner", "Chant B", "Chant C", "Marquer"};
 
 void Brain::step(const float* w) {
     const float* wi = w + OFF_WI;

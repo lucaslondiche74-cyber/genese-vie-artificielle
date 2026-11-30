@@ -58,6 +58,17 @@ void World::reset(uint64_t seed) {
     plant.assign((size_t)gw * gh, 0.f);
     meat.assign((size_t)gw * gh, 0.f);
     fertility.assign((size_t)gw * gh, 0.f);
+    marks.assign((size_t)gw * gh, 0.f);
+    milestones = {
+        {"★ Chasse en groupe : la plupart des proies tombent sous plusieurs chasseurs"},
+        {"★ Vie en groupe : les créatures recherchent leurs semblables"},
+        {"★ Les signaux ont un sens : ce qu'on émet dit ce qu'on vit"},
+        {"★ Entraide : les dons entre créatures deviennent courants"},
+        {"★ Réciprocité : on donne surtout à ceux qui nous ont aidés"},
+        {"★ Altruisme de parentèle : on donne aux siens bien plus que le hasard"},
+        {"★ Solidarité : on épargne les siens, on attaque les étrangers"},
+        {"★ Territoires : le marquage du sol se généralise"},
+    };
 
     // Géographie : continents fertiles, steppes et déserts
     uint32_t ns = (uint32_t)rng.next();
@@ -280,7 +291,11 @@ void World::step() {
     pool->parallelFor(n, 64, [this](int b, int e) {
         for (int i = b; i < e; ++i) actLocal(i);
     });
+    strikes.clear();
+    killed.clear();
+    killedCoop.clear();
     for (int i = 0; i < n; ++i) actShared(i);
+    shareCarcasses();
     pool->parallelFor((int)births.size(), 4, [this](int b, int e) {
         for (int k = b; k < e; ++k) buildOffspring(k);
     });
@@ -328,6 +343,7 @@ void World::growRows(int y0, int y1) {
             p += cfg.plantGrowth * s * p * (1.f - p / m) + cfg.plantSeed * f * s;
             plant[k] = std::max(0.f, p);
             meat[k] *= cfg.meatDecay;
+            marks[k] *= cfg.markDecay;
         }
     }
 }
@@ -350,7 +366,8 @@ void World::buildGrid() {
     snap.resize(n);
     for (int k = 0; k < n; ++k) {
         const Creature& c = creatures[sorted[k]];
-        snap[k] = {c.pos.x, c.pos.y, c.radius(), c.g.size, c.signal, c.g.diet, c.species, c.id};
+        snap[k] = {c.pos.x, c.pos.y, c.radius(), c.g.size, c.g.diet, {c.signal[0], c.signal[1], c.signal[2]},
+                   c.species, c.id};
     }
 }
 
@@ -389,6 +406,7 @@ void World::sense(int i) {
     const float socR2 = SOCIAL_RADIUS * SOCIAL_RADIUS;
     int kinNear = 0, allNear = 0;
     bool sawPredator = false;
+    float hear[NCHAN] = {0.f, 0.f, 0.f};
     forNeighbors(c.pos, std::max(range, SOCIAL_RADIUS), [&](int k) {
         if (sorted[k] == i) return;
         const Snap& o = snap[k];
@@ -402,6 +420,10 @@ void World::sense(int i) {
         }
         if (d2 > r2 || d2 == 0.f) return;  // d2 == 0 : exactement superposé, direction indéfinie
         if (o.diet > 0.6f && o.species != c.species) sawPredator = true;
+        {  // ouïe : tous les chants à portée, atténués avec la distance
+            float att = 1.f - std::sqrt(d2) / range;
+            for (int ch = 0; ch < NCHAN; ++ch) hear[ch] += o.signal[ch] * att;
+        }
         float dist = std::sqrt(d2), inv = 1.f / dist;
         float dot = (dx * hx + dy * hy) * inv;    // cos de l'angle relatif
         float crs = (hx * dy - hy * dx) * inv;    // sin de l'angle relatif
@@ -422,10 +444,17 @@ void World::sense(int i) {
             in[IN_PROX + s] = 1.f - best[s] / range;
             in[IN_SIZE + s] = clampf(o.size / c.g.size - 1.f, -1.f, 1.f);
             in[IN_KIN + s] = (o.species == c.species) ? 1.f : -1.f;
-            in[IN_SIG + s] = o.signal;
+            in[IN_SIG + s] = o.signal[0];
+            in[IN_MEM + s] = c.recall(o.id);
         } else {
-            in[IN_PROX + s] = in[IN_SIZE + s] = in[IN_KIN + s] = in[IN_SIG + s] = 0.f;
+            in[IN_PROX + s] = in[IN_SIZE + s] = in[IN_KIN + s] = in[IN_SIG + s] = in[IN_MEM + s] = 0.f;
         }
+    }
+    for (int ch = 0; ch < NCHAN; ++ch) in[IN_HEAR + ch] = fastTanh(hear[ch] * 0.5f);
+    {
+        Vec2 q{wrapf(c.pos.x + hx * range * 0.5f, cfg.worldW), wrapf(c.pos.y + hy * range * 0.5f, cfg.worldH)};
+        in[IN_SCENT_AHEAD] = fastTanh(marks[cellIndex(q)] * 0.5f);
+        in[IN_SCENT_HERE] = fastTanh(marks[cellIndex(c.pos)] * 0.5f);
     }
 
     // Proprioception
@@ -451,7 +480,10 @@ void World::actLocal(int i) {
     c.vel = th > 0 ? th * c.g.speed : th * c.g.speed * 0.3f;
     c.pos.x = wrapf(c.pos.x + std::cos(c.angle) * c.vel, cfg.worldW);
     c.pos.y = wrapf(c.pos.y + std::sin(c.angle) * c.vel, cfg.worldH);
-    c.signal = o[OUT_SIGNAL];
+    c.signal[0] = o[OUT_SIGNAL];
+    c.signal[1] = o[OUT_SONG_B];
+    c.signal[2] = o[OUT_SONG_C];
+    for (auto& m : c.mem) m.score *= cfg.memoryDecay;
 
     // Métabolisme : maintien du corps, déplacement, organes des sens, cerveau
     float cost = 0.018f * std::pow(c.g.size, 1.8f) + 0.004f * s2 * c.vel * c.vel +
@@ -459,7 +491,9 @@ void World::actLocal(int i) {
     c.eating = o[OUT_EAT] > 0;
     if (c.eating) cost += 0.003f * s2 * o[OUT_EAT];
     if (o[OUT_ATTACK] > 0 && c.target >= 0) cost += 0.01f * s2 * o[OUT_ATTACK];
+    if (o[OUT_MARK] > 0) cost += cfg.markCost * o[OUT_MARK];
     c.attacking = false;
+    c.giving = false;
 
     // Guérison
     if (c.health < 1.f && c.energy > 0.4f * maxE) {
@@ -491,34 +525,64 @@ void World::actShared(int i) {
         c.energy += tp * (0.6f + 0.4f * effP) + tm * (0.6f + 0.4f * effM) * cfg.meatEnergy;
     }
 
-    // Attaque
+    // Attaque. On peut encore frapper une proie tombée plus tôt dans ce même tick :
+    // tous ceux qui la frappaient au moment de sa mort participeront à la curée.
     if (o[OUT_ATTACK] > 0 && c.target >= 0) {
         Creature& t = creatures[c.target];
-        if (t.alive) {
+        bool fallingNow = !t.alive && t.consumed && t.killTick == tick;
+        if (t.alive || fallingNow) {
             float dmg = o[OUT_ATTACK] * c.g.size * (0.1f + 0.9f * c.g.diet * c.g.diet) * 0.22f / t.g.size;
-            t.health -= dmg;
             c.attacking = true;
+            strikes.push_back({i, c.target, dmg});
             soc.attacks++;
             if (t.species == c.species) soc.intraAttacks++;
-            // chasse à plusieurs : un autre chasseur a frappé cette proie très récemment
-            bool coop = t.lastAttacker != 0 && t.lastAttacker != c.id && tick - t.lastAttackTick <= 30;
-            t.lastAttacker = c.id;
-            t.lastAttackTick = tick;
-            if (t.health <= 0.f) {
-                t.alive = false;
-                t.consumed = true;
-                c.kills++;
-                totalKills++;
-                soc.kills++;
-                if (coop) soc.coopKills++;
-                // Le prédateur dévore sa proie sur place ; le reste devient charogne.
-                float carcass = 0.6f * std::max(0.f, t.energy) + cfg.corpseReturn * cfg.bodyCost * t.g.size * t.g.size;
-                float taken = std::min(carcass * c.g.diet, (maxE - c.energy) / cfg.meatEnergy);
-                taken = std::max(0.f, taken);
-                c.energy += taken * (0.6f + 0.4f * c.g.diet) * cfg.meatEnergy;
-                depositMeat(t.pos, carcass - taken);
+            if (t.alive) {
+                t.health -= dmg;
+                t.remember(c.id, -2.f * dmg);  // la victime se souvient de son agresseur
+                // chasse à plusieurs : un autre chasseur a frappé cette proie très récemment
+                bool coop = t.lastAttacker != 0 && t.lastAttacker != c.id && tick - t.lastAttackTick <= 30;
+                t.lastAttacker = c.id;
+                t.lastAttackTick = tick;
+                if (t.health <= 0.f) {
+                    t.alive = false;
+                    t.consumed = true;
+                    t.killTick = tick;
+                    c.kills++;
+                    totalKills++;
+                    soc.kills++;
+                    killed.push_back(c.target);
+                    killedCoop.push_back(coop ? 1 : 0);
+                }
             }
         }
+    }
+
+    // Don : transférer de l'énergie à la créature au contact devant soi.
+    // Rien ne dit à qui, ni quand : l'altruisme, la réciprocité ou la corruption
+    // devront être découverts par l'évolution.
+    if (o[OUT_GIVE] > 0 && c.target >= 0) {
+        Creature& t = creatures[c.target];
+        if (t.alive) {
+            float amount = std::min(o[OUT_GIVE] * cfg.giftFraction * maxE, c.energy - cfg.giftReserve * maxE);
+            amount = std::min(amount, (t.maxEnergy() - t.energy) / cfg.giftEfficiency);
+            if (amount > 0.01f) {
+                bool reciprocal = c.recall(t.id) > 0.05f;  // je donne à un bienfaiteur dont je me souviens
+                c.energy -= amount;
+                t.energy += amount * cfg.giftEfficiency;
+                t.remember(c.id, 4.f * amount / t.maxEnergy());
+                c.giving = true;
+                c.gifts++;
+                soc.gifts++;
+                if (t.species == c.species) soc.kinGifts++;
+                if (reciprocal) soc.reciprocalGifts++;
+            }
+        }
+    }
+
+    // Marquage du sol (stigmergie)
+    if (o[OUT_MARK] > 0) {
+        int k = cellIndex(c.pos);
+        marks[k] = std::min(cfg.markMax, marks[k] + 0.4f * o[OUT_MARK]);
     }
 
     // Décision de reproduction (le génome de l'enfant est construit ensuite, en parallèle)
@@ -565,6 +629,59 @@ void World::applyMetabolism(int i) {
     if (!c.alive) return;
     c.energy = std::min(c.energy - c.pendingCost, c.maxEnergy());
     if (c.energy <= 0.f || c.age > cfg.maxAge) c.alive = false;
+}
+
+void World::checkMilestones(const StatSample& s) {
+    // Seuls les comportements ÉVOLUÉS comptent (pas le bruit des cerveaux aléatoires du début),
+    // et chaque jalon doit tenir 40 échantillons d'affilée (1 000 ticks).
+    if (s.pop < 100 || s.tick < (uint64_t)cfg.milestoneMinTick) return;
+    const bool cond[] = {
+        s.kills >= 5 && s.coopKill > 0.4f,
+        s.kinAggregation > 2.f * std::max(1.f, s.allAggregation) && s.speciesEstablished >= 2,
+        s.signalMeaning > 0.45f,
+        s.giftRate > 3.f,
+        s.gifts >= 10 && s.giftReciprocal > 0.5f,
+        s.gifts >= 10 && s.giftKin > s.contactKin + 0.25f,   // on donne aux siens bien plus que le hasard
+        s.attacks >= 20 && s.intraAttack < s.contactKin - 0.3f,  // on épargne les siens
+        s.markRate > 0.6f,
+    };
+    for (size_t k = 0; k < milestones.size() && k < sizeof(cond) / sizeof(*cond); ++k) {
+        Milestone& m = milestones[k];
+        m.streak = cond[k] ? m.streak + 1 : 0;
+        if (!m.done && m.streak >= 40) {
+            m.done = true;
+            pushEvent(m.text);
+        }
+    }
+}
+
+void World::shareCarcasses() {
+    // La proie est dévorée sur place par tous ceux qui la frappaient au moment où elle
+    // est tombée, au prorata des coups portés. Le reste devient charogne.
+    for (size_t kk = 0; kk < killed.size(); ++kk) {
+        const int ti = killed[kk];
+        const Creature& t = creatures[ti];
+        float total = 0.f;
+        int hunters = 0;
+        for (const auto& st : strikes)
+            if (st.target == ti) { total += st.damage; hunters++; }
+        float carcass = 0.6f * std::max(0.f, t.energy) + cfg.corpseReturn * cfg.bodyCost * t.g.size * t.g.size;
+        float left = carcass;
+        if (total > 0.f) {
+            for (const auto& st : strikes) {
+                if (st.target != ti) continue;
+                Creature& a = creatures[st.attacker];
+                if (!a.alive) continue;
+                float share = carcass * st.damage / total;
+                float taken = std::max(0.f, std::min(share * a.g.diet, (a.maxEnergy() - a.energy) / cfg.meatEnergy));
+                a.energy += taken * (0.6f + 0.4f * a.g.diet) * cfg.meatEnergy;
+                left -= taken;
+            }
+        }
+        // chasse à plusieurs : plusieurs chasseurs au moment de la mise à mort, ou juste avant
+        if (hunters >= 2 || killedCoop[kk]) soc.coopKills++;
+        depositMeat(t.pos, std::max(0.f, left));
+    }
 }
 
 void World::depositMeat(Vec2 p, float amount) {
@@ -659,10 +776,10 @@ void World::sampleStats() {
     s.allAggregation = expAll > 0 ? (float)(obsAll / expAll) : 0.f;
 
     // Sens des signaux : le signal émis est-il corrélé à ce que vit l'émetteur ?
-    auto corr = [&](auto ctx) {
+    auto corr = [&](int ch, auto ctx) {
         double n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
         for (const auto& c : creatures) {
-            double x = c.signal, y = ctx(c) ? 1.0 : 0.0;
+            double x = c.signal[ch], y = ctx(c) ? 1.0 : 0.0;
             n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
         }
         if (n < 10) return 0.0;
@@ -670,9 +787,22 @@ void World::sampleStats() {
         if (vx < 1e-9 || vy < 1e-9) return 0.0;
         return std::fabs((sxy - sx * sy / n) / std::sqrt(vx * vy));
     };
-    s.signalMeaning = (float)std::max({corr([](const Creature& c) { return c.sawPredator; }),
-                                       corr([](const Creature& c) { return c.eating; }),
-                                       corr([](const Creature& c) { return c.attacking; })});
+    double meaning = 0;
+    for (int ch = 0; ch < NCHAN; ++ch)
+        meaning = std::max({meaning, corr(ch, [](const Creature& c) { return c.sawPredator; }),
+                            corr(ch, [](const Creature& c) { return c.eating; }),
+                            corr(ch, [](const Creature& c) { return c.attacking; })});
+    s.signalMeaning = (float)meaning;
+    int markers = 0, contacts = 0, kinContacts = 0;
+    for (const auto& c : creatures) {
+        if (c.brain.out[OUT_MARK] > 0.f) markers++;
+        if (c.target >= 0 && c.target < (int)creatures.size()) {
+            contacts++;
+            if (creatures[c.target].species == c.species) kinContacts++;
+        }
+    }
+    s.contactKin = contacts ? (float)kinContacts / contacts : 0.f;
+    s.markRate = s.pop ? (float)markers / s.pop : 0.f;
 
     s.attacks = soc.attacks;
     s.kills = soc.kills;
@@ -683,6 +813,7 @@ void World::sampleStats() {
     s.giftKin = soc.gifts ? (float)soc.kinGifts / soc.gifts : 0.f;
     s.giftReciprocal = soc.gifts ? (float)soc.reciprocalGifts / soc.gifts : 0.f;
     soc = SocialCounters{};
+    checkMilestones(s);
 
     history.push_back(s);
     if ((int)history.size() > cfg.historyCap) history.erase(history.begin(), history.begin() + cfg.historyCap / 4);

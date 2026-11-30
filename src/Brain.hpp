@@ -10,13 +10,17 @@ enum Input : int {
     IN_PROX = 3,       // 3 secteurs : proximité de la créature la plus proche
     IN_SIZE = 6,       // 3 secteurs : taille relative de cette créature
     IN_KIN = 9,        // 3 secteurs : +1 même espèce, -1 étrangère
-    IN_SIG = 12,       // 3 secteurs : signal émis par cette créature
+    IN_SIG = 12,       // 3 secteurs : signal visuel (canal A) émis par cette créature
     IN_ENERGY = 15,
     IN_HEALTH = 16,
     IN_FOOD_HERE = 17,
     IN_CLOCK = 18,     // oscillateur interne
     IN_SPEED = 19,
-    NIN = 20
+    IN_MEM = 20,       // 3 secteurs : souvenir de CET individu (+ bienfaiteur, - agresseur)
+    IN_HEAR = 23,      // 3 canaux : chants entendus alentour (toutes directions)
+    IN_SCENT_AHEAD = 26,  // marquage au sol devant
+    IN_SCENT_HERE = 27,   // marquage au sol ici
+    NIN = 28
 };
 
 enum Output : int {
@@ -25,11 +29,16 @@ enum Output : int {
     OUT_EAT,
     OUT_ATTACK,
     OUT_REPRO,
-    OUT_SIGNAL,
+    OUT_SIGNAL,   // canal A : visible (halo) et audible
+    OUT_GIVE,     // donner de l'énergie à la créature au contact devant soi
+    OUT_SONG_B,   // canal B : audible
+    OUT_SONG_C,   // canal C : audible
+    OUT_MARK,     // déposer une marque durable au sol
     NOUT
 };
 
-constexpr int NHID = 12;
+constexpr int NCHAN = 3;  // canaux de communication
+constexpr int NHID = 16;
 
 // Disposition des poids dans le génome
 constexpr int OFF_WI = 0;                        // entrée -> cachée  [NHID][NIN]

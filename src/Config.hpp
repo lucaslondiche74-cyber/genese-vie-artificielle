@@ -25,6 +25,15 @@ struct Config {
     float bodyCost = 12.f;       // énergie pour construire un corps (x taille²), payée à la naissance
     float corpseReturn = 0.8f;   // part de ce corps rendue sous forme de viande à la mort
 
+    // Physique sociale : ce que le monde PERMET (rien n'impose de s'en servir)
+    float giftFraction = 0.02f;    // énergie max transférable par tick (x énergie max du donneur)
+    float giftEfficiency = 0.9f;   // 10 % perdus dans le transfert
+    float giftReserve = 0.25f;     // on ne peut pas donner en dessous de 25 % de ses réserves
+    float memoryDecay = 0.998f;    // l'oubli
+    float markDecay = 0.995f;      // évaporation des marques au sol
+    float markMax = 5.f;
+    float markCost = 0.002f;
+
     // Saisons (déphasées entre le nord et le sud du monde)
     int seasonLength = 8000;
     float seasonAmplitude = 0.5f;
@@ -43,6 +52,7 @@ struct Config {
     float mutationScale = 1.f;
     float speciesThreshold = 0.28f;  // distance génétique qui fonde une nouvelle espèce
     int establishedCount = 15;       // effectif à partir duquel une espèce est "établie"
+    int milestoneMinTick = 20000;    // les jalons sociaux ne comptent qu'une fois les cerveaux évolués
 
     // Calcul
     int threads = 0;  // 0 = tous les cœurs disponibles
