@@ -1,0 +1,175 @@
+#pragma once
+#include "Brain.hpp"
+#include "Config.hpp"
+#include "Genome.hpp"
+#include "Math.hpp"
+#include "ThreadPool.hpp"
+#include <cstdint>
+#include <memory>
+#include <deque>
+#include <string>
+#include <vector>
+
+namespace gen {
+
+struct Creature {
+    uint32_t id = 0, parentId = 0;
+    int species = 0, generation = 0;
+
+    Vec2 pos;
+    float angle = 0.f, vel = 0.f;
+    float energy = 0.f, health = 1.f;
+    int age = 0, cooldown = 0;
+    float signal = 0.f;
+    int children = 0, kills = 0;
+
+    bool alive = true, eating = false, attacking = false;
+    bool consumed = false;       // dévoré par un prédateur (sa chair a déjà été répartie)
+    int target = -1, mate = -1;  // indices valables pendant un tick
+    float pendingCost = 0.f;     // coût métabolique du tick, appliqué en fin d'actions
+
+    Genome g;
+    Brain brain;
+
+    float radius() const { return 2.5f + 3.f * g.size; }
+    float maxEnergy() const { return 80.f * g.size * g.size; }
+};
+
+struct Species {
+    int id = 0, parent = -1;
+    std::string name;
+    Genome rep;              // génome fondateur (référence pour la spéciation)
+    int alive = 0, totalBorn = 0, peak = 0;
+    uint64_t born = 0, extinct = 0;
+    bool established = false;
+};
+
+struct StatSample {
+    uint64_t tick = 0;
+    int pop = 0, herb = 0, omni = 0, carn = 0;
+    int speciesAlive = 0, speciesEstablished = 0;
+    float avgSize = 0, avgSpeed = 0, avgSense = 0, avgDiet = 0, avgMutRate = 0;
+    float plant = 0, meat = 0;
+    int maxGeneration = 0;
+
+    // Profilage optionnel du tick (millisecondes cumulées par phase)
+    bool profiling = false;
+    struct Profile {
+        double plants = 0, grid = 0, sense = 0, act = 0, life = 0, stats = 0;
+        uint64_t ticks = 0;
+    } prof;
+};
+
+struct Event {
+    uint64_t tick;
+    std::string text;
+};
+
+const char* dietLabel(float diet);
+
+class World {
+public:
+    explicit World(const Config& cfg);
+    int threadCount() const { return pool->size(); }
+    void reset(uint64_t seed);
+    void step();
+
+    // Interventions de "l'observateur"
+    void spawnRandom(int n);
+    void meteor(Vec2 p, float radius);
+
+    // Requêtes
+    int indexOf(uint32_t id) const;
+    int pick(Vec2 p, float radius) const;
+    float seasonFactor(float y) const;
+    const char* seasonName() const;
+    Vec2 delta(Vec2 from, Vec2 to) const;
+    int cellIndex(Vec2 p) const;
+    float foodValue(Vec2 p, float diet) const;
+
+    Config cfg;
+    Rng rng;
+    uint64_t tick = 0;
+
+    int gw = 0, gh = 0;  // dimensions du champ de nourriture
+    std::vector<float> plant, meat, fertility;
+
+    std::vector<Creature> creatures;
+    std::vector<Species> species;
+    std::vector<StatSample> history;
+    std::deque<Event> events;
+    int maxGeneration = 0;
+
+    // Profilage optionnel du tick (millisecondes cumulées par phase)
+    bool profiling = false;
+    struct Profile {
+        double plants = 0, grid = 0, sense = 0, act = 0, life = 0, stats = 0;
+        uint64_t ticks = 0;
+    } prof;
+    uint64_t totalBirths = 0, totalDeaths = 0, totalKills = 0;
+
+private:
+    struct Birth {
+        Genome g;             // construit en parallèle (mutation / croisement)
+        Vec2 pos;
+        float energy;
+        uint32_t parentId;
+        int parentSpecies, generation;
+        int parentIdx, mateIdx;  // indices dans creatures (valables jusqu'à resolveDeaths)
+        uint64_t seed;           // graine propre à cette naissance : déterministe quel que soit le thread
+    };
+
+    void growPlants();
+    void growRows(int y0, int y1);
+    void buildGrid();
+    void sense(int i);
+    void actLocal(int i);      // phase parallèle : mouvement, coûts, intentions
+    void actShared(int i);     // phase séquentielle : repas, combats, décision de reproduction
+    void buildOffspring(int b);  // phase parallèle : génome de l'enfant, coût du corps
+    void applyMetabolism(int i);  // phase parallèle : bilan énergétique, mort
+    void resolveDeaths();
+    void resolveBirths();
+    void sampleStats();
+    void depositMeat(Vec2 p, float amount);
+    void addCreature(const Genome& g, Vec2 pos, float energy, uint32_t parentId, int sp, int gen);
+    int newSpecies(const Genome& g, int parent);
+    void pushEvent(std::string text);
+    std::string makeName();
+
+    template <class F>
+    void forNeighbors(Vec2 p, float r, F&& f) const {
+        int cx = std::min(sgw - 1, (int)(p.x / sgCellW));
+        int cy = std::min(sgh - 1, (int)(p.y / sgCellH));
+        int rx = std::min((int)std::ceil(r / sgCellW), (sgw - 1) / 2);
+        int ry = std::min((int)std::ceil(r / sgCellH), (sgh - 1) / 2);
+        for (int dy = -ry; dy <= ry; ++dy) {
+            int yy = ((cy + dy) % sgh + sgh) % sgh;
+            for (int dx = -rx; dx <= rx; ++dx) {
+                int xx = ((cx + dx) % sgw + sgw) % sgw;
+                int c = yy * sgw + xx;
+                for (int k = cellStart[c]; k < cellStart[c + 1]; ++k) f(k);
+            }
+        }
+    }
+
+    // Grille spatiale (tri par comptage, reconstruite à chaque tick)
+    int sgw = 1, sgh = 1;
+    float sgCellW = 1, sgCellH = 1;
+    std::vector<int> cellStart, cellCursor, cellOf, sorted;
+    // Instantané compact (ordre de la grille) de ce que les voisins perçoivent :
+    // la perception lit ces tableaux contigus au lieu de structures Creature de 2 Ko.
+    struct Snap {
+        float x, y, radius, size, signal;
+        int species;
+    };
+    std::vector<Snap> snap;
+
+    std::unique_ptr<ThreadPool> pool;
+    std::vector<Birth> births;
+    uint32_t nextId = 1;
+    uint64_t lastReseedEvent = 0;
+    int popRecord = 0;
+    bool firstCarnivore = false, firstOmnivore = false;
+};
+
+} // namespace gen

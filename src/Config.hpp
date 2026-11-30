@@ -1,0 +1,55 @@
+#pragma once
+#include <cstdint>
+
+namespace gen {
+
+// Tous les paramètres physiques et biologiques du monde.
+// Les unités : distances en "unités monde", temps en ticks, énergie en unités arbitraires.
+struct Config {
+    uint64_t seed = 42;
+
+    // Monde (torique : ce qui sort d'un côté réapparaît de l'autre)
+    float worldW = 3200.f;
+    float worldH = 2000.f;
+    float cellSize = 20.f;   // résolution du champ de nourriture
+    float gridCell = 50.f;   // résolution de la grille spatiale (voisinage)
+
+    // Végétation
+    float plantMax = 10.f;       // énergie végétale max par cellule (x fertilité)
+    float plantGrowth = 0.008f;  // taux de croissance logistique
+    float plantSeed = 0.0015f;   // ensemencement spontané
+
+    // Viande (cadavres)
+    float meatDecay = 0.996f;    // décomposition par tick
+    float meatEnergy = 1.0f;     // rendement max de la digestion de la viande
+    float bodyCost = 12.f;       // énergie pour construire un corps (x taille²), payée à la naissance
+    float corpseReturn = 0.8f;   // part de ce corps rendue sous forme de viande à la mort
+
+    // Saisons (déphasées entre le nord et le sud du monde)
+    int seasonLength = 8000;
+    float seasonAmplitude = 0.5f;
+
+    // Population
+    int initialPopulation = 400;
+    int minPopulation = 60;      // en dessous : ensemencement d'organismes primordiaux
+    int maxPopulation = 5000;
+
+    // Cycle de vie
+    int maturity = 150;
+    int reproCooldown = 80;
+    int maxAge = 9000;
+
+    // Évolution
+    float mutationScale = 1.f;
+    float speciesThreshold = 0.28f;  // distance génétique qui fonde une nouvelle espèce
+    int establishedCount = 15;       // effectif à partir duquel une espèce est "établie"
+
+    // Calcul
+    int threads = 0;  // 0 = tous les cœurs disponibles
+
+    // Statistiques
+    int statInterval = 25;
+    int historyCap = 4000;
+};
+
+} // namespace gen
