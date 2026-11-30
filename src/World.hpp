@@ -26,6 +26,11 @@ struct Creature {
     bool alive = true, eating = false, attacking = false;
     bool consumed = false;       // dévoré par un prédateur (sa chair a déjà été répartie)
     int target = -1, mate = -1;  // indices valables pendant un tick
+    // Observatoire : ce que la créature a vécu ce tick-ci (calculé en perception)
+    int kinNear = 0, allNear = 0;  // voisins (même espèce / tous) à moins de SOCIAL_RADIUS
+    bool sawPredator = false;      // un carnivore étranger est en vue
+    uint32_t lastAttacker = 0;     // pour détecter les chasses à plusieurs
+    uint64_t lastAttackTick = 0;
     float pendingCost = 0.f;     // coût métabolique du tick, appliqué en fin d'actions
 
     Genome g;
@@ -52,12 +57,17 @@ struct StatSample {
     float plant = 0, meat = 0;
     int maxGeneration = 0;
 
-    // Profilage optionnel du tick (millisecondes cumulées par phase)
-    bool profiling = false;
-    struct Profile {
-        double plants = 0, grid = 0, sense = 0, act = 0, life = 0, stats = 0;
-        uint64_t ticks = 0;
-    } prof;
+    // Observatoire social (sur l'intervalle écoulé depuis le dernier échantillon)
+    float kinAggregation = 0;  // voisins de même espèce observés / attendus au hasard
+    float allAggregation = 0;  // idem toutes espèces confondues (effet des taches de nourriture)
+    float intraAttack = 0;     // part des attaques visant sa propre espèce
+    float coopKill = 0;        // part des mises à mort impliquant au moins 2 chasseurs
+    float signalMeaning = 0;   // |corrélation| max entre signal émis et situation vécue
+    float giftRate = 0;        // dons par créature et par 1000 ticks
+    float giftKin = 0;         // part des dons faits à sa propre espèce
+    float giftReciprocal = 0;  // part des dons faits à un bienfaiteur dont on se souvient
+    float markRate = 0;        // part des créatures qui marquent le sol
+    int attacks = 0, kills = 0, gifts = 0;
 };
 
 struct Event {
@@ -66,6 +76,8 @@ struct Event {
 };
 
 const char* dietLabel(float diet);
+
+constexpr float SOCIAL_RADIUS = 40.f;
 
 class World {
 public:
@@ -159,8 +171,9 @@ private:
     // Instantané compact (ordre de la grille) de ce que les voisins perçoivent :
     // la perception lit ces tableaux contigus au lieu de structures Creature de 2 Ko.
     struct Snap {
-        float x, y, radius, size, signal;
+        float x, y, radius, size, signal, diet;
         int species;
+        uint32_t id;
     };
     std::vector<Snap> snap;
 
@@ -170,6 +183,12 @@ private:
     uint64_t lastReseedEvent = 0;
     int popRecord = 0;
     bool firstCarnivore = false, firstOmnivore = false;
+
+    // Compteurs sociaux de l'intervalle en cours (phases séquentielles uniquement)
+    struct SocialCounters {
+        int attacks = 0, intraAttacks = 0, kills = 0, coopKills = 0;
+        int gifts = 0, kinGifts = 0, reciprocalGifts = 0;
+    } soc;
 };
 
 } // namespace gen

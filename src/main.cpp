@@ -41,6 +41,11 @@ static int runHeadless(World& w, uint64_t ticks, uint64_t report) {
             std::printf("%9llu %6d %6d %6d %6d %7d %5d %6.2f %6.2f %6.0f %6.2f %6d\n", (unsigned long long)t, s.pop,
                         s.herb, s.omni, s.carn, s.speciesAlive, s.speciesEstablished, s.avgSize, s.avgSpeed,
                         s.avgSense, s.avgDiet, s.maxGeneration);
+            std::printf("          social : agrégation parenté %.2f× / tous %.2f× · attaques intra-espèce %2.0f%% · "
+                        "chasses à plusieurs %2.0f%% · sens des signaux %.2f · dons %.2f‰ (parenté %2.0f%%, "
+                        "réciproques %2.0f%%) · marquage %2.0f%%\n",
+                        s.kinAggregation, s.allAggregation, 100 * s.intraAttack, 100 * s.coopKill, s.signalMeaning,
+                        s.giftRate, 100 * s.giftKin, 100 * s.giftReciprocal, 100 * s.markRate);
             // événements récents (ordre chronologique)
             std::vector<const Event*> fresh;
             for (const auto& e : w.events)

@@ -51,6 +51,7 @@ void World::reset(uint64_t seed) {
     species.clear();
     history.clear();
     events.clear();
+    soc = SocialCounters{};
 
     gw = (int)std::ceil(cfg.worldW / cfg.cellSize);
     gh = (int)std::ceil(cfg.worldH / cfg.cellSize);
@@ -349,7 +350,7 @@ void World::buildGrid() {
     snap.resize(n);
     for (int k = 0; k < n; ++k) {
         const Creature& c = creatures[sorted[k]];
-        snap[k] = {c.pos.x, c.pos.y, c.radius(), c.g.size, c.signal, c.species};
+        snap[k] = {c.pos.x, c.pos.y, c.radius(), c.g.size, c.signal, c.g.diet, c.species, c.id};
     }
 }
 
@@ -385,14 +386,22 @@ void World::sense(int i) {
     const float cosHalf = std::cos(half), cosThird = std::cos(third), cosFront = std::cos(1.2f);
     const float W = cfg.worldW, H = cfg.worldH, hW = W * 0.5f, hH = H * 0.5f;
     const float px = c.pos.x, py = c.pos.y;
-    forNeighbors(c.pos, range, [&](int k) {
+    const float socR2 = SOCIAL_RADIUS * SOCIAL_RADIUS;
+    int kinNear = 0, allNear = 0;
+    bool sawPredator = false;
+    forNeighbors(c.pos, std::max(range, SOCIAL_RADIUS), [&](int k) {
         if (sorted[k] == i) return;
         const Snap& o = snap[k];
         float dx = o.x - px, dy = o.y - py;
         if (dx > hW) dx -= W; else if (dx < -hW) dx += W;
         if (dy > hH) dy -= H; else if (dy < -hH) dy += H;
         float d2 = dx * dx + dy * dy;
+        if (d2 < socR2) {  // observatoire : voisinage proche, toutes directions
+            allNear++;
+            if (o.species == c.species) kinNear++;
+        }
         if (d2 > r2 || d2 == 0.f) return;  // d2 == 0 : exactement superposé, direction indéfinie
+        if (o.diet > 0.6f && o.species != c.species) sawPredator = true;
         float dist = std::sqrt(d2), inv = 1.f / dist;
         float dot = (dx * hx + dy * hy) * inv;    // cos de l'angle relatif
         float crs = (hx * dy - hy * dx) * inv;    // sin de l'angle relatif
@@ -404,6 +413,9 @@ void World::sense(int i) {
         int s = dot >= cosThird ? 1 : (crs < 0.f ? 0 : 2);
         if (dist < best[s]) { best[s] = dist; bk[s] = k; }
     });
+    c.kinNear = kinNear;
+    c.allNear = allNear;
+    c.sawPredator = sawPredator;
     for (int s = 0; s < 3; ++s) {
         if (bk[s] >= 0) {
             const Snap& o = snap[bk[s]];
@@ -486,11 +498,19 @@ void World::actShared(int i) {
             float dmg = o[OUT_ATTACK] * c.g.size * (0.1f + 0.9f * c.g.diet * c.g.diet) * 0.22f / t.g.size;
             t.health -= dmg;
             c.attacking = true;
+            soc.attacks++;
+            if (t.species == c.species) soc.intraAttacks++;
+            // chasse à plusieurs : un autre chasseur a frappé cette proie très récemment
+            bool coop = t.lastAttacker != 0 && t.lastAttacker != c.id && tick - t.lastAttackTick <= 30;
+            t.lastAttacker = c.id;
+            t.lastAttackTick = tick;
             if (t.health <= 0.f) {
                 t.alive = false;
                 t.consumed = true;
                 c.kills++;
                 totalKills++;
+                soc.kills++;
+                if (coop) soc.coopKills++;
                 // Le prédateur dévore sa proie sur place ; le reste devient charogne.
                 float carcass = 0.6f * std::max(0.f, t.energy) + cfg.corpseReturn * cfg.bodyCost * t.g.size * t.g.size;
                 float taken = std::min(carcass * c.g.diet, (maxE - c.energy) / cfg.meatEnergy);
@@ -622,6 +642,48 @@ void World::sampleStats() {
         s.meat += meat[k];
     }
     s.maxGeneration = maxGeneration;
+
+    // --- Observatoire social ---
+    // Agrégation : voisins observés / voisins attendus si chacun était placé au hasard.
+    const double area = (double)cfg.worldW * cfg.worldH;
+    const double disc = PI * SOCIAL_RADIUS * SOCIAL_RADIUS;
+    double obsKin = 0, expKin = 0, obsAll = 0, expAll = 0;
+    const double nAll = (double)creatures.size();
+    for (const auto& c : creatures) {
+        obsKin += c.kinNear;
+        obsAll += c.allNear;
+        expKin += (species[c.species].alive - 1) * disc / area;
+        expAll += (nAll - 1) * disc / area;
+    }
+    s.kinAggregation = expKin > 0 ? (float)(obsKin / expKin) : 0.f;
+    s.allAggregation = expAll > 0 ? (float)(obsAll / expAll) : 0.f;
+
+    // Sens des signaux : le signal émis est-il corrélé à ce que vit l'émetteur ?
+    auto corr = [&](auto ctx) {
+        double n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+        for (const auto& c : creatures) {
+            double x = c.signal, y = ctx(c) ? 1.0 : 0.0;
+            n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+        }
+        if (n < 10) return 0.0;
+        double vx = sxx - sx * sx / n, vy = syy - sy * sy / n;
+        if (vx < 1e-9 || vy < 1e-9) return 0.0;
+        return std::fabs((sxy - sx * sy / n) / std::sqrt(vx * vy));
+    };
+    s.signalMeaning = (float)std::max({corr([](const Creature& c) { return c.sawPredator; }),
+                                       corr([](const Creature& c) { return c.eating; }),
+                                       corr([](const Creature& c) { return c.attacking; })});
+
+    s.attacks = soc.attacks;
+    s.kills = soc.kills;
+    s.gifts = soc.gifts;
+    s.intraAttack = soc.attacks ? (float)soc.intraAttacks / soc.attacks : 0.f;
+    s.coopKill = soc.kills ? (float)soc.coopKills / soc.kills : 0.f;
+    s.giftRate = s.pop ? 1000.f * soc.gifts / ((float)s.pop * cfg.statInterval) : 0.f;
+    s.giftKin = soc.gifts ? (float)soc.kinGifts / soc.gifts : 0.f;
+    s.giftReciprocal = soc.gifts ? (float)soc.reciprocalGifts / soc.gifts : 0.f;
+    soc = SocialCounters{};
+
     history.push_back(s);
     if ((int)history.size() > cfg.historyCap) history.erase(history.begin(), history.begin() + cfg.historyCap / 4);
 }
