@@ -128,7 +128,21 @@ int main(int argc, char** argv) {
         cfg.maxPopulation = (int)(cfg.maxPopulation * a);
     }
     World world(cfg);
-    for (uint64_t t = 0; t < warmup; ++t) world.step();  // fait évoluer le monde avant de commencer
+    // Fait évoluer le monde avant de commencer, avec une progression visible dans le terminal
+    if (warmup > 0) {
+        auto t0 = std::chrono::steady_clock::now();
+        for (uint64_t t = 0; t < warmup; ++t) {
+            world.step();
+            if ((t + 1) % 1000 == 0 || t + 1 == warmup) {
+                double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                double eta = el / (t + 1) * (warmup - t - 1);
+                std::fprintf(stderr, "\rÉvolution préalable : %llu / %llu ticks (%3.0f %%) · %zu créatures · reste ~%.0f s   ",
+                             (unsigned long long)(t + 1), (unsigned long long)warmup, 100.0 * (t + 1) / warmup,
+                             world.creatures.size(), eta);
+            }
+        }
+        std::fprintf(stderr, "\n");
+    }
     world.profiling = profile;
     if (headless > 0) return runHeadless(world, headless, report);
 
