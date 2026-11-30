@@ -124,6 +124,35 @@ Ce sont des indicateurs, pas des preuves : un signal corrélé à la situation n
 Puis la population s'effondre, et **les prédateurs s'éteignent** vers le tick 175 000. Sans menace, l'évolution aboutit à de petits herbivores rapides et presque aveugles, et les comportements sociaux retombent au niveau du hasard.
 Leçon : la vie sociale a besoin d'un **écosystème durablement tendu**, où les prédateurs ne disparaissent pas.
 
+## Vers une intelligence supérieure
+
+Le plafond précédent : un cerveau **figé à la naissance**, où seule l'espèce apprenait, par sélection. Désormais, le monde offre des *capacités* et des *pressions*, jamais des comportements.
+
+| Capacité | Détail | Ce qu'elle coûte |
+|---|---|---|
+| **Cerveau de taille évolutive** | 4 à 24 neurones (un gène, ±1 par mutation) | énergie par neurone et par tick |
+| **Plasticité neuromodulée** | les connexions entrée→cachée et cachée→sortie changent pendant la vie : Δw = m·η·(A·pré·post + B·pré + C·post + D). La règle (A, B, C, D), les taux η de chaque neurone et la modulation m sont **génétiques** | énergie proportionnelle à la plasticité |
+| **Plaisir et douleur** | énergie gagnée et blessures subies au tick précédent, à la fois comme sens et comme modulateurs possibles de l'apprentissage | — |
+| **Voir ce que font les autres** | la créature la plus proche en vue mange, attaque ou donne : base possible de l'imitation | — |
+| **Enfance évolutive** | durée avant de pouvoir se reproduire (50 à 2 000 ticks) | moins de descendants, plus tard |
+
+Au départ, la plasticité est presque nulle : c'est à l'évolution de l'augmenter si apprendre rapporte.
+
+**Stabilité : les fourrés.** Ces refuges, sur les terres fertiles, freinent les grands corps et cachent ceux qui s'y trouvent (on n'y est vu que de près). Sur 300 000 ticks, les prédateurs survivent dans 2 mondes sur 3 (graines 42 et 2024), alors qu'ils s'éteignaient avant. Dans le troisième (graine 7), la prédation ne s'est jamais installée.
+
+L'observatoire suit la taille des cerveaux, la plasticité, la durée de l'enfance et un **indice d'apprentissage** : l'efficacité à se nourrir des individus âgés, rapportée à la leur à l'âge de 400 ticks (> 1 = ils progressent au cours de leur vie).
+
+**Premiers résultats, 300 000 ticks** (graines 42 et 2024, environ 400 générations) :
+
+| | début | fin |
+|---|---|---|
+| neurones | 12 | **8 à 9** : le cerveau **rétrécit**, car il coûte plus qu'il ne rapporte |
+| plasticité | 0,09 | **0,22 à 0,25** : elle augmente, mais ça peut être de la simple dérive génétique (un test témoin est à faire) |
+| indice d'apprentissage | — | **0,7 à 0,9** : aucun progrès mesurable au cours d'une vie |
+| enfance | 212 ticks | 200 à 300 ticks |
+
+Conclusion honnête : **pas encore d'intelligence**. Le monde ne pose pas de problème qu'un individu gagnerait à résoudre *pendant sa vie* ; tout ce qui est utile peut s'inscrire directement dans les gènes. En biologie, l'apprentissage évolue quand l'environnement change **de façon imprévisible à l'échelle d'une vie**.
+
 ## Commandes
 
 Espace pause · `+`/`-` vitesse · `T` turbo · molette/clic droit caméra · clic inspecter · `Tab` plus longue lignée ·
@@ -149,6 +178,7 @@ src/main.cpp       options, mode headless
 3. ~~Arbre phylogénétique~~ ✓. Reste à ajouter un zoom temporel et l'effectif de chaque espèce au fil du temps (diagramme en fuseaux).
 4. **Cerveaux à topologie évolutive** (type NEAT) et organes sensoriels plus riches (odorat, son).
 5. **Plantes vivantes** qui évoluent elles aussi (coévolution).
+5 ter. **Un monde imprévisible** qui rende l'apprentissage rentable : nourritures dont la valeur ou la toxicité change selon les lieux et les moments, impossibles à prévoir génétiquement.
 5 bis. **Stabilité de l'écosystème** sur de très longues durées, pour que les prédateurs ne s'éteignent pas (mondes plus grands, refuges, migrations) : c'est la condition pour que la vie sociale persiste.
 6. **Multicellularité** : des cellules qui s'agrègent et se spécialisent.
 7. **Mesures d'évolution ouverte** (activité évolutive de Bedau-Packard), pour savoir si la complexité continue de croître.

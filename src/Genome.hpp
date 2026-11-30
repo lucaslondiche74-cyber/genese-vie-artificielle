@@ -23,12 +23,20 @@ struct Genome {
     // Méta-évolution : le taux de mutation évolue lui-même
     float mutRate = 0.05f;   // 0.003 .. 0.3
 
+    // Intelligence
+    int neurons = 12;         // taille du cerveau (NHID_MIN .. NHID_MAX), chaque neurone coûte
+    float maturity = 150.f;   // durée de l'enfance (ticks avant de pouvoir se reproduire)
+    float rule[4] = {0, 0, 0, 0};   // règle d'apprentissage A, B, C, D
+    float mod[3] = {0, 0, 0};       // neuromodulation : poids du plaisir, de la douleur, biais
+    std::array<float, NETA> eta{};  // taux d'apprentissage par neurone (0 = connexion figée)
+
     std::array<float, NWEIGHTS> w{};
 
     static Genome random(Rng& r);
     Genome mutated(Rng& r, float scale) const;
     static Genome crossover(const Genome& a, const Genome& b, Rng& r);
     float distance(const Genome& o) const;  // 0 (identiques) .. ~1
+    float plasticity() const;               // somme des |η| des neurones actifs
 };
 
 } // namespace gen

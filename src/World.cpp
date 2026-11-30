@@ -59,6 +59,7 @@ void World::reset(uint64_t seed) {
     meat.assign((size_t)gw * gh, 0.f);
     fertility.assign((size_t)gw * gh, 0.f);
     marks.assign((size_t)gw * gh, 0.f);
+    cover.assign((size_t)gw * gh, 0.f);
     milestones = {
         {"★ Chasse en groupe : la plupart des proies tombent sous plusieurs chasseurs"},
         {"★ Vie en groupe : les créatures recherchent leurs semblables"},
@@ -89,6 +90,18 @@ void World::reset(uint64_t seed) {
             size_t k = (size_t)y * gw + x;
             fertility[k] = 0.03f + 0.97f * f;
             plant[k] = fertility[k] * cfg.plantMax * 0.6f;
+            // Fourrés : un second bruit, seulement sur les terres fertiles
+            float m = 0, a2 = 1, t2 = 0;
+            int qx = 8, qy = 5;
+            for (int o = 0; o < 3; ++o) {
+                m += a2 * tileNoise(u * qx, v * qy, qx, qy, (ns ^ 0x5bd1e995u) + (uint32_t)o * 104729u);
+                t2 += a2;
+                a2 *= 0.5f;
+                qx *= 2;
+                qy *= 2;
+            }
+            m /= t2;
+            cover[k] = smoothstep01(clampf((m - 0.5f) / 0.12f, 0.f, 1.f)) * smoothstep01(clampf((f - 0.3f) / 0.4f, 0.f, 1.f));
         }
     }
 
@@ -224,6 +237,7 @@ void World::addCreature(const Genome& g, Vec2 pos, float energy, uint32_t parent
             pushEvent("★ Premiers omnivores établis");
         }
     }
+    c.brain.init(c.g.w.data());  // le cerveau part des connexions innées
     creatures.push_back(std::move(c));
 }
 
@@ -366,7 +380,9 @@ void World::buildGrid() {
     snap.resize(n);
     for (int k = 0; k < n; ++k) {
         const Creature& c = creatures[sorted[k]];
-        snap[k] = {c.pos.x, c.pos.y, c.radius(), c.g.size, c.g.diet, {c.signal[0], c.signal[1], c.signal[2]},
+        snap[k] = {c.pos.x, c.pos.y, c.radius(), c.g.size, c.g.diet, cover[cellIndex(c.pos)],
+                   c.eating, c.attacking, c.giving,
+                   {c.signal[0], c.signal[1], c.signal[2]},
                    c.species, c.id};
     }
 }
@@ -419,6 +435,10 @@ void World::sense(int i) {
             if (o.species == c.species) kinNear++;
         }
         if (d2 > r2 || d2 == 0.f) return;  // d2 == 0 : exactement superposé, direction indéfinie
+        if (o.cover > 0.f) {  // caché dans un fourré : on n'est vu que de plus près
+            float vis = range * (1.f - cfg.coverHide * o.cover);
+            if (d2 > vis * vis) return;
+        }
         if (o.diet > 0.6f && o.species != c.species) sawPredator = true;
         {  // ouïe : tous les chants à portée, atténués avec la distance
             float att = 1.f - std::sqrt(d2) / range;
@@ -456,6 +476,18 @@ void World::sense(int i) {
         in[IN_SCENT_AHEAD] = fastTanh(marks[cellIndex(q)] * 0.5f);
         in[IN_SCENT_HERE] = fastTanh(marks[cellIndex(c.pos)] * 0.5f);
     }
+    // Plaisir et douleur : ce que le tick précédent a apporté au corps
+    in[IN_PLEASURE] = fastTanh(c.gained / (0.02f * c.maxEnergy()));
+    in[IN_PAIN] = fastTanh(c.hurt * 10.f);
+    {  // ce que fait la créature la plus proche en vue (base possible de l'imitation)
+        int nearest = -1;
+        float nd = 1e30f;
+        for (int q = 0; q < 3; ++q)
+            if (bk[q] >= 0 && best[q] < nd) { nd = best[q]; nearest = bk[q]; }
+        in[IN_SEE_EAT] = nearest >= 0 && snap[nearest].eating ? 1.f : 0.f;
+        in[IN_SEE_ATTACK] = nearest >= 0 && snap[nearest].attacking ? 1.f : 0.f;
+        in[IN_SEE_GIVE] = nearest >= 0 && snap[nearest].giving ? 1.f : 0.f;
+    }
 
     // Proprioception
     in[IN_ENERGY] = c.energy / c.maxEnergy();
@@ -464,7 +496,10 @@ void World::sense(int i) {
     in[IN_CLOCK] = std::sin((float)c.age * 0.08f);
     in[IN_SPEED] = c.vel / c.g.speed;
 
-    c.brain.step(c.g.w.data());
+    c.brain.step(c.g.w.data(), c.g.neurons);
+    // Apprentissage pendant la vie : la règle et sa modulation sont génétiques
+    float m = fastTanh(c.g.mod[0] * in[IN_PLEASURE] + c.g.mod[1] * in[IN_PAIN] + c.g.mod[2]);
+    c.brain.learn(c.g.eta.data(), c.g.rule, m, c.g.neurons);
 }
 
 void World::actLocal(int i) {
@@ -478,6 +513,10 @@ void World::actLocal(int i) {
     c.angle = wrapAngle(c.angle + o[OUT_TURN] * 0.22f);
     float th = o[OUT_THRUST];
     c.vel = th > 0 ? th * c.g.speed : th * c.g.speed * 0.3f;
+    {  // les fourrés freinent les grands corps (les petits s'y faufilent)
+        float bulk = clampf((c.g.size - 0.6f) / 1.2f, 0.f, 1.f);
+        c.vel *= 1.f - cfg.coverDrag * cover[cellIndex(c.pos)] * bulk;
+    }
     c.pos.x = wrapf(c.pos.x + std::cos(c.angle) * c.vel, cfg.worldW);
     c.pos.y = wrapf(c.pos.y + std::sin(c.angle) * c.vel, cfg.worldH);
     c.signal[0] = o[OUT_SIGNAL];
@@ -487,7 +526,10 @@ void World::actLocal(int i) {
 
     // Métabolisme : maintien du corps, déplacement, organes des sens, cerveau
     float cost = 0.018f * std::pow(c.g.size, 1.8f) + 0.004f * s2 * c.vel * c.vel +
-                 0.00003f * c.g.sense * c.g.fov + 0.004f;
+                 0.00003f * c.g.sense * c.g.fov +
+                 cfg.neuronCost * c.g.neurons + cfg.plasticityCost * c.g.plasticity();
+    c.gained = 0.f;  // remis à zéro : les actions de ce tick vont les remplir
+    c.hurt = 0.f;
     c.eating = o[OUT_EAT] > 0;
     if (c.eating) cost += 0.003f * s2 * o[OUT_EAT];
     if (o[OUT_ATTACK] > 0 && c.target >= 0) cost += 0.01f * s2 * o[OUT_ATTACK];
@@ -522,7 +564,9 @@ void World::actShared(int i) {
         plant[k] -= tp;
         meat[k] -= tm;
         // Les généralistes digèrent moins bien chaque type de nourriture
-        c.energy += tp * (0.6f + 0.4f * effP) + tm * (0.6f + 0.4f * effM) * cfg.meatEnergy;
+        float gain = tp * (0.6f + 0.4f * effP) + tm * (0.6f + 0.4f * effM) * cfg.meatEnergy;
+        c.energy += gain;
+        c.gained += gain;
     }
 
     // Attaque. On peut encore frapper une proie tombée plus tôt dans ce même tick :
@@ -538,6 +582,7 @@ void World::actShared(int i) {
             if (t.species == c.species) soc.intraAttacks++;
             if (t.alive) {
                 t.health -= dmg;
+                t.hurt += dmg;
                 t.remember(c.id, -2.f * dmg);  // la victime se souvient de son agresseur
                 // chasse à plusieurs : un autre chasseur a frappé cette proie très récemment
                 bool coop = t.lastAttacker != 0 && t.lastAttacker != c.id && tick - t.lastAttackTick <= 30;
@@ -569,6 +614,7 @@ void World::actShared(int i) {
                 bool reciprocal = c.recall(t.id) > 0.05f;  // je donne à un bienfaiteur dont je me souviens
                 c.energy -= amount;
                 t.energy += amount * cfg.giftEfficiency;
+                t.gained += amount * cfg.giftEfficiency;
                 t.remember(c.id, 4.f * amount / t.maxEnergy());
                 c.giving = true;
                 c.gifts++;
@@ -586,7 +632,7 @@ void World::actShared(int i) {
     }
 
     // Décision de reproduction (le génome de l'enfant est construit ensuite, en parallèle)
-    if (o[OUT_REPRO] > 0 && c.age > cfg.maturity && c.cooldown == 0 && c.energy > c.g.reproFrac * maxE &&
+    if (o[OUT_REPRO] > 0 && c.age > (int)c.g.maturity && c.cooldown == 0 && c.energy > c.g.reproFrac * maxE &&
         (int)(creatures.size() + births.size()) < cfg.maxPopulation) {
         float childE = c.g.investFrac * c.energy;
         // marge pour le corps de l'enfant, dont la taille exacte n'est connue qu'après mutation
@@ -627,7 +673,10 @@ void World::buildOffspring(int k) {
 void World::applyMetabolism(int i) {
     Creature& c = creatures[i];
     if (!c.alive) return;
-    c.energy = std::min(c.energy - c.pendingCost, c.maxEnergy());
+    const float maxE = c.maxEnergy();
+    c.intake = c.intake * 0.99f + 0.01f * (c.gained / maxE);
+    if (c.age == 400) c.earlyIntake = std::max(c.intake, 1e-6f);
+    c.energy = std::min(c.energy - c.pendingCost, maxE);
     if (c.energy <= 0.f || c.age > cfg.maxAge) c.alive = false;
 }
 
@@ -674,7 +723,9 @@ void World::shareCarcasses() {
                 if (!a.alive) continue;
                 float share = carcass * st.damage / total;
                 float taken = std::max(0.f, std::min(share * a.g.diet, (a.maxEnergy() - a.energy) / cfg.meatEnergy));
-                a.energy += taken * (0.6f + 0.4f * a.g.diet) * cfg.meatEnergy;
+                float gain = taken * (0.6f + 0.4f * a.g.diet) * cfg.meatEnergy;
+                a.energy += gain;
+                a.gained += gain;
                 left -= taken;
             }
         }
@@ -802,6 +853,18 @@ void World::sampleStats() {
         }
     }
     s.contactKin = contacts ? (float)kinContacts / contacts : 0.f;
+    {
+        double nsum = 0, psum = 0, msum = 0, lsum = 0, esum = 0;  // apprentissage : rapport des sommes (robuste)
+        int ln = 0;
+        for (const auto& c : creatures) {
+            nsum += c.g.neurons;
+            psum += c.g.plasticity();
+            msum += c.g.maturity;
+            if (c.age > 2000 && c.earlyIntake > 1e-5f) { lsum += c.intake; esum += c.earlyIntake; ln++; }
+        }
+        if (s.pop) { s.avgNeurons = (float)(nsum / s.pop); s.avgPlasticity = (float)(psum / s.pop); s.avgMaturity = (float)(msum / s.pop); }
+        s.learningIndex = ln >= 10 && esum > 0 ? (float)(lsum / esum) : 0.f;
+    }
     s.markRate = s.pop ? (float)markers / s.pop : 0.f;
 
     s.attacks = soc.attacks;

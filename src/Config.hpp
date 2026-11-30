@@ -34,6 +34,14 @@ struct Config {
     float markMax = 5.f;
     float markCost = 0.002f;
 
+    // Fourrés : refuges où les grands corps avancent mal et où l'on se cache
+    float coverDrag = 0.7f;   // ralentissement max (grands corps, fourré dense)
+    float coverHide = 0.6f;   // réduction max de la distance à laquelle on est vu
+
+    // Intelligence : un cerveau coûte de l'énergie, apprendre aussi
+    float neuronCost = 0.0004f;      // par neurone actif et par tick
+    float plasticityCost = 0.002f;   // par unité de plasticité (somme des |η|)
+
     // Saisons (déphasées entre le nord et le sud du monde)
     int seasonLength = 8000;
     float seasonAmplitude = 0.5f;
@@ -43,8 +51,7 @@ struct Config {
     int minPopulation = 60;      // en dessous : ensemencement d'organismes primordiaux
     int maxPopulation = 5000;
 
-    // Cycle de vie
-    int maturity = 150;
+    // Cycle de vie (la durée de l'enfance est un gène)
     int reproCooldown = 80;
     int maxAge = 9000;
 

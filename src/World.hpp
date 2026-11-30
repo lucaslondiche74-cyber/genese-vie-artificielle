@@ -56,6 +56,9 @@ struct Creature {
     uint32_t lastAttacker = 0;     // pour détecter les chasses à plusieurs
     uint64_t lastAttackTick = 0;
     float pendingCost = 0.f;     // coût métabolique du tick, appliqué en fin d'actions
+    float gained = 0.f, hurt = 0.f;  // plaisir et douleur du tick (énergie gagnée, santé perdue)
+    float intake = 0.f;              // moyenne glissante de l'énergie gagnée (fraction de l'énergie max)
+    float earlyIntake = 0.f;         // la même, mesurée en début de vie (âge 400)
 
     Genome g;
     Brain brain;
@@ -92,6 +95,10 @@ struct StatSample {
     float giftReciprocal = 0;  // part des dons faits à un bienfaiteur dont on se souvient
     float markRate = 0;        // part des créatures qui marquent le sol
     float contactKin = 0;      // HASARD : part des contacts qui se font avec sa propre espèce
+
+    // Intelligence
+    float avgNeurons = 0, avgPlasticity = 0, avgMaturity = 0;
+    float learningIndex = 0;   // gain d'efficacité au cours d'une vie (1 = aucun progrès)
     int attacks = 0, kills = 0, gifts = 0;
 };
 
@@ -137,6 +144,7 @@ public:
     int gw = 0, gh = 0;  // dimensions du champ de nourriture
     std::vector<float> plant, meat, fertility;
     std::vector<float> marks;  // marques déposées par les créatures (stigmergie)
+    std::vector<float> cover;  // fourrés (0..1) : refuges pour les petits corps
 
     std::vector<Creature> creatures;
     std::vector<Species> species;
@@ -203,7 +211,8 @@ private:
     // Instantané compact (ordre de la grille) de ce que les voisins perçoivent :
     // la perception lit ces tableaux contigus au lieu de structures Creature de 2 Ko.
     struct Snap {
-        float x, y, radius, size, diet;
+        float x, y, radius, size, diet, cover;
+        bool eating, attacking, giving;
         float signal[NCHAN];
         int species;
         uint32_t id;

@@ -355,6 +355,8 @@ void Renderer::updateFoodTexture() {
         const Color s0 = soilPx[k];
         float r = s0.r + (leafR - s0.r) * tp, g = s0.g + (leafG - s0.g) * tp, b = s0.b + (leafB - s0.b) * tp;
         r += (fleshR - r) * tm; g += (fleshG - g) * tm; b += (fleshB - b) * tm;
+        float tc = 0.45f * w.cover[k];  // fourrés : vert sombre bleuté
+        r += (10 - r) * tc; g += (60 - g) * tc; b += (50 - b) * tc;
         float tk = 0.35f * std::min(1.f, w.marks[k] / w.cfg.markMax);  // marques au sol : violet
         r += (150 - r) * tk; g += (90 - g) * tk; b += (220 - b) * tk;
         foodPx[k] = {(unsigned char)r, (unsigned char)g, (unsigned char)b, 255};
@@ -534,6 +536,11 @@ void Renderer::drawObservatory(float x, float y) {
          [](const StatSample& q) { return q.signalMeaning; }, 1.f, C_SPEC},
         {"Marquage du sol", pct(s.markRate) + "  des créatures",
          [](const StatSample& q) { return q.markRate; }, 1.f, {170, 120, 240, 255}},
+        {"Cerveau", fmt("%.1f neurones", s.avgNeurons) + fmt("  · plasticité %.2f", s.avgPlasticity),
+         [](const StatSample& q) { return q.avgNeurons; }, (float)NHID_MAX, {120, 200, 255, 255}},
+        {"Apprentissage", (s.learningIndex > 0 ? fmt("×%.2f sur une vie", s.learningIndex) : std::string("pas encore mesurable")) +
+                              fmt("  · enfance %.0f ticks", s.avgMaturity),
+         [](const StatSample& q) { return q.learningIndex; }, 2.f, {120, 240, 200, 255}},
     };
     float ph = 54 + rows.size() * rowH;
     panel({x, y, pw, ph});
@@ -671,6 +678,8 @@ void Renderer::drawInspector(const Creature& c, Rectangle r) {
     row("Seuil / investiss.", fmt("%.0f%%", c.g.reproFrac * 100) + " / " + fmt("%.0f%%", c.g.investFrac * 100));
     row("Sexualité", fmt("%.0f%%", c.g.sexual * 100));
     row("Taux de mutation", fmt("%.3f", c.g.mutRate));
+    row("Cerveau", std::to_string(c.g.neurons) + " neurones · plasticité " + fmt("%.2f", c.g.plasticity()));
+    row("Enfance", fmt("%.0f ticks", c.g.maturity));
     row("Descendants / proies", std::to_string(c.children) + " / " + std::to_string(c.kills));
     {
         int friends = 0, foes = 0;
@@ -694,26 +703,26 @@ void Renderer::drawBrain(const Creature& c, Rectangle r) {
     float top = r.y + 26, hgt = r.height - 32;
     float xi = r.x + 74, xh = r.x + r.width * 0.55f, xo = r.x + r.width - 92;
     auto yIn = [&](int i) { return top + hgt * (i + 0.5f) / (float)NIN; };
-    auto yHid = [&](int h) { return top + hgt * (h + 0.5f) / NHID; };
+    const int nh = c.g.neurons;
+    auto yHid = [&](int h) { return top + hgt * (h + 0.5f) / (float)nh; };
     auto yOut = [&](int o) { return top + hgt * (o + 0.5f) / (float)NOUT; };
     auto actCol = [](float v) {
         return v >= 0 ? lerpColor({50, 55, 70, 255}, {255, 165, 60, 255}, v)
                       : lerpColor({50, 55, 70, 255}, {80, 160, 255, 255}, -v);
     };
-    const float* wt = c.g.w.data();
     const Brain& b = c.brain;
 
-    for (int h = 0; h < NHID; ++h)
+    for (int h = 0; h < nh; ++h)
         for (int i = 0; i < NIN; ++i) {
-            float v = wt[OFF_WI + h * NIN + i];
+            float v = b.wi[h * NIN + i];  // connexions apprises (plastiques)
             float sig = std::fabs(v * b.in[i]);
             if (std::fabs(v) < 0.7f) continue;
             Color col = v > 0 ? Color{255, 165, 60, 255} : Color{80, 160, 255, 255};
             DrawLineV({xi, yIn(i)}, {xh, yHid(h)}, Fade(col, clampf(0.05f + sig * 0.5f, 0.05f, 0.7f)));
         }
     for (int o = 0; o < NOUT; ++o)
-        for (int h = 0; h < NHID; ++h) {
-            float v = wt[OFF_WO + o * NHID + h];
+        for (int h = 0; h < nh; ++h) {
+            float v = b.wo[o * NHID_MAX + h];
             float sig = std::fabs(v * b.hid[h]);
             if (std::fabs(v) < 0.5f) continue;
             Color col = v > 0 ? Color{255, 165, 60, 255} : Color{80, 160, 255, 255};
@@ -723,7 +732,7 @@ void Renderer::drawBrain(const Creature& c, Rectangle r) {
         DrawCircleV({xi, yIn(i)}, 5, actCol(b.in[i]));
         text(INPUT_NAMES[i], r.x + 4, yIn(i) - 7, 12, C_DIM);
     }
-    for (int h = 0; h < NHID; ++h) DrawCircleV({xh, yHid(h)}, 6, actCol(b.hid[h]));
+    for (int h = 0; h < nh; ++h) DrawCircleV({xh, yHid(h)}, 6, actCol(b.hid[h]));
     for (int o = 0; o < NOUT; ++o) {
         DrawCircleV({xo, yOut(o)}, 8, actCol(b.out[o]));
         text(OUTPUT_NAMES[o], xo + 13, yOut(o) - 8, 13, b.out[o] > 0 ? C_TEXT : C_DIM);

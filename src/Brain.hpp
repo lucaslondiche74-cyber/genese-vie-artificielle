@@ -3,7 +3,10 @@
 namespace gen {
 
 // Cerveau : réseau de neurones récurrent (une couche cachée avec mémoire).
-// La topologie est fixe, les poids sont entièrement codés dans le génome.
+// - Sa TAILLE (nombre de neurones actifs) est un gène, et chaque neurone coûte de l'énergie.
+// - Il est PLASTIQUE : les connexions entrée->cachée et cachée->sortie changent pendant la vie
+//   selon une règle d'apprentissage elle-même génétique (Hebb généralisée, neuromodulée par
+//   le plaisir et la douleur). Si les gènes de plasticité sont nuls, le cerveau est figé.
 
 enum Input : int {
     IN_FOOD = 0,       // 3 secteurs (gauche, centre, droite) : nourriture perçue
@@ -20,7 +23,12 @@ enum Input : int {
     IN_HEAR = 23,      // 3 canaux : chants entendus alentour (toutes directions)
     IN_SCENT_AHEAD = 26,  // marquage au sol devant
     IN_SCENT_HERE = 27,   // marquage au sol ici
-    NIN = 28
+    IN_PLEASURE = 28,     // énergie gagnée au tick précédent
+    IN_PAIN = 29,         // blessures subies au tick précédent
+    IN_SEE_EAT = 30,      // ce que fait la créature la plus proche en vue : elle mange
+    IN_SEE_ATTACK = 31,   //   … elle attaque
+    IN_SEE_GIVE = 32,     //   … elle donne
+    NIN = 33
 };
 
 enum Output : int {
@@ -37,23 +45,32 @@ enum Output : int {
     NOUT
 };
 
-constexpr int NCHAN = 3;  // canaux de communication
-constexpr int NHID = 16;
+constexpr int NCHAN = 3;      // canaux de communication
+constexpr int NHID_MAX = 24;  // taille maximale du cerveau (la taille réelle est un gène)
+constexpr int NHID_MIN = 4;
 
-// Disposition des poids dans le génome
-constexpr int OFF_WI = 0;                        // entrée -> cachée  [NHID][NIN]
-constexpr int OFF_WR = OFF_WI + NHID * NIN;      // cachée -> cachée  [NHID][NHID] (mémoire)
-constexpr int OFF_BH = OFF_WR + NHID * NHID;     // biais cachés      [NHID]
-constexpr int OFF_WO = OFF_BH + NHID;            // cachée -> sortie  [NOUT][NHID]
-constexpr int OFF_BO = OFF_WO + NOUT * NHID;     // biais sorties     [NOUT]
+// Disposition des poids dans le génome (dimensionnée pour le cerveau maximal)
+constexpr int OFF_WI = 0;                                // entrée -> cachée  [NHID_MAX][NIN]
+constexpr int OFF_WR = OFF_WI + NHID_MAX * NIN;          // cachée -> cachée  [NHID_MAX][NHID_MAX]
+constexpr int OFF_BH = OFF_WR + NHID_MAX * NHID_MAX;     // biais cachés      [NHID_MAX]
+constexpr int OFF_WO = OFF_BH + NHID_MAX;                // cachée -> sortie  [NOUT][NHID_MAX]
+constexpr int OFF_BO = OFF_WO + NOUT * NHID_MAX;         // biais sorties     [NOUT]
 constexpr int NWEIGHTS = OFF_BO + NOUT;
+constexpr int NETA = NHID_MAX + NOUT;                    // un taux d'apprentissage par neurone récepteur
+constexpr float PLASTIC_LIMIT = 4.f;
 
 struct Brain {
     float in[NIN] = {};
-    float hid[NHID] = {};
+    float hid[NHID_MAX] = {};
     float out[NOUT] = {};
+    // Copies plastiques des connexions (initialisées depuis le génome à la naissance)
+    float wi[NHID_MAX * NIN];
+    float wo[NOUT * NHID_MAX];
 
-    void step(const float* w);
+    void init(const float* genomeWeights);
+    void step(const float* genomeWeights, int nh);
+    // m : neuromodulation (dérivée du plaisir et de la douleur) ; rule : A, B, C, D
+    void learn(const float* eta, const float* rule, float m, int nh);
 };
 
 extern const char* const INPUT_NAMES[NIN];

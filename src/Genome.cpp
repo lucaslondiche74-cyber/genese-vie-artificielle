@@ -1,4 +1,5 @@
 #include "Genome.hpp"
+#include <algorithm>
 
 namespace gen {
 
@@ -16,7 +17,19 @@ Genome Genome::random(Rng& r) {
     g.sexual = r.range(0.f, 0.3f);
     g.mutRate = r.range(0.02f, 0.08f);
     for (auto& x : g.w) x = r.normal() * 0.6f;
+    g.neurons = 8 + r.randint(9);  // 8 .. 16
+    g.maturity = r.range(120.f, 300.f);
+    for (auto& x : g.rule) x = r.normal() * 0.5f;
+    for (auto& x : g.mod) x = r.normal() * 0.5f;
+    for (auto& x : g.eta) x = r.normal() * 0.005f;  // presque aucune plasticité au départ
     return g;
+}
+
+float Genome::plasticity() const {
+    float s = 0.f;
+    for (int h = 0; h < neurons; ++h) s += std::fabs(eta[h]);
+    for (int o = 0; o < NOUT; ++o) s += std::fabs(eta[NHID_MAX + o]);
+    return s;
 }
 
 Genome Genome::mutated(Rng& r, float scale) const {
@@ -42,6 +55,15 @@ Genome Genome::mutated(Rng& r, float scale) const {
             else x += r.normal() * 0.35f * scale;         // mutation ponctuelle
         }
     }
+
+    // Intelligence
+    if (r.chance(std::min(1.f, mutRate * 3.f)))  // gagner ou perdre un neurone
+        g.neurons = std::clamp(g.neurons + (r.chance(0.5f) ? 1 : -1), NHID_MIN, NHID_MAX);
+    mut(g.maturity, 50.f, 2000.f, 20.f);
+    for (auto& x : g.rule) mut(x, -2.f, 2.f, 0.1f);
+    for (auto& x : g.mod) mut(x, -3.f, 3.f, 0.1f);
+    for (auto& x : g.eta)
+        if (r.chance(mutRate)) x = clampf(x + r.normal() * 0.01f * scale, -0.2f, 0.2f);
     return g;
 }
 
@@ -58,17 +80,25 @@ Genome Genome::crossover(const Genome& a, const Genome& b, Rng& r) {
     pick(g.investFrac, b.investFrac);
     pick(g.sexual, b.sexual);
     pick(g.mutRate, b.mutRate);
+    if (r.chance(0.5f)) g.neurons = b.neurons;
+    pick(g.maturity, b.maturity);
+    if (r.chance(0.5f)) std::copy(b.rule, b.rule + 4, g.rule);
+    if (r.chance(0.5f)) std::copy(b.mod, b.mod + 3, g.mod);
 
     // Recombinaison par neurone entier : on préserve les "unités fonctionnelles".
-    for (int h = 0; h < NHID; ++h) {
+    for (int h = 0; h < NHID_MAX; ++h) {
         if (!r.chance(0.5f)) continue;
         for (int i = 0; i < NIN; ++i) g.w[OFF_WI + h * NIN + i] = b.w[OFF_WI + h * NIN + i];
-        for (int j = 0; j < NHID; ++j) g.w[OFF_WR + h * NHID + j] = b.w[OFF_WR + h * NHID + j];
+        for (int j = 0; j < NHID_MAX; ++j) g.w[OFF_WR + h * NHID_MAX + j] = b.w[OFF_WR + h * NHID_MAX + j];
         g.w[OFF_BH + h] = b.w[OFF_BH + h];
-        for (int o = 0; o < NOUT; ++o) g.w[OFF_WO + o * NHID + h] = b.w[OFF_WO + o * NHID + h];
+        for (int o = 0; o < NOUT; ++o) g.w[OFF_WO + o * NHID_MAX + h] = b.w[OFF_WO + o * NHID_MAX + h];
+        g.eta[h] = b.eta[h];
     }
     for (int o = 0; o < NOUT; ++o)
-        if (r.chance(0.5f)) g.w[OFF_BO + o] = b.w[OFF_BO + o];
+        if (r.chance(0.5f)) {
+            g.w[OFF_BO + o] = b.w[OFF_BO + o];
+            g.eta[NHID_MAX + o] = b.eta[NHID_MAX + o];
+        }
     return g;
 }
 
@@ -83,8 +113,10 @@ float Genome::distance(const Genome& o) const {
             + hd / 180.f
             + std::fabs(reproFrac - o.reproFrac) / 0.65f
             + std::fabs(investFrac - o.investFrac) / 0.6f
-            + std::fabs(sexual - o.sexual);
-    t /= 10.f;
+            + std::fabs(sexual - o.sexual)
+            + std::fabs((float)(neurons - o.neurons)) / (NHID_MAX - NHID_MIN)
+            + std::fabs(maturity - o.maturity) / 1950.f;
+    t /= 12.f;
 
     float wd = 0.f;
     for (int i = 0; i < NWEIGHTS; ++i) wd += std::fabs(w[i] - o.w[i]);
