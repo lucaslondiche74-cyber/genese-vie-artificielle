@@ -59,6 +59,8 @@ struct Creature {
     float gained = 0.f, hurt = 0.f;  // plaisir et douleur du tick (énergie gagnée, santé perdue)
     float intake = 0.f;              // moyenne glissante de l'énergie gagnée (fraction de l'énergie max)
     float earlyIntake = 0.f;         // la même, mesurée en début de vie (âge 400)
+    // Choix alimentaire (bouchées de plantes nourrissantes / toxiques) en début et en fin de vie
+    int earlyGood = 0, earlyBad = 0, lateGood = 0, lateBad = 0;
 
     Genome g;
     Brain brain;
@@ -99,6 +101,10 @@ struct StatSample {
     // Intelligence
     float avgNeurons = 0, avgPlasticity = 0, avgMaturity = 0;
     float learningIndex = 0;   // gain d'efficacité au cours d'une vie (1 = aucun progrès)
+    float foodChoice = 0;      // part des bouchées de plantes qui étaient nourrissantes
+    float foodChance = 0;      // HASARD : part de la végétation qui est nourrissante
+    float choiceYoung = 0, choiceOld = 0;  // mêmes individus : avant 600 ticks / après 1500 ticks
+    int choiceSample = 0;
     int attacks = 0, kills = 0, gifts = 0;
 };
 
@@ -145,6 +151,16 @@ public:
     std::vector<float> plant, meat, fertility;
     std::vector<float> marks;  // marques déposées par les créatures (stigmergie)
     std::vector<float> cover;  // fourrés (0..1) : refuges pour les petits corps
+    std::vector<uint8_t> kind;     // sorte de plante de chaque cellule (0 = A, 1 = B)
+    std::vector<uint8_t> goodKind; // par région : la sorte actuellement nourrissante
+    int rw = 1, rh = 1;            // nombre de régions
+    int regionOf(int cell) const {
+        int x = cell % gw, y = cell / gw;
+        int rx = std::min(rw - 1, (int)(x * cfg.cellSize / cfg.regionSize));
+        int ry = std::min(rh - 1, (int)(y * cfg.cellSize / cfg.regionSize));
+        return ry * rw + rx;
+    }
+    bool nourishing(int cell) const { return kind[cell] == goodKind[regionOf(cell)]; }
 
     std::vector<Creature> creatures;
     std::vector<Species> species;
@@ -249,6 +265,7 @@ private:
     struct SocialCounters {
         int attacks = 0, intraAttacks = 0, kills = 0, coopKills = 0;
         int gifts = 0, kinGifts = 0, reciprocalGifts = 0;
+        int goodBites = 0, badBites = 0;
     } soc;
 };
 

@@ -34,6 +34,13 @@ struct Config {
     float markMax = 5.f;
     float markCost = 0.002f;
 
+    // Monde imprévisible : deux sortes de plantes (A et B), visibles. Dans chaque région,
+    // l'une nourrit et l'autre est toxique, et cela s'inverse au hasard : impossible à
+    // prévoir génétiquement, il faut goûter, se souvenir, s'adapter.
+    float regionSize = 400.f;     // taille d'une région (en unités monde)
+    float flipPeriod = 2500.f;    // durée moyenne avant inversion dans une région (ticks)
+    float toxicity = 0.006f;       // santé perdue par unité de plante toxique avalée
+
     // Fourrés : refuges où les grands corps avancent mal et où l'on se cache
     float coverDrag = 0.7f;   // ralentissement max (grands corps, fourré dense)
     float coverHide = 0.6f;   // réduction max de la distance à laquelle on est vu

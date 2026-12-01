@@ -28,7 +28,9 @@ enum Input : int {
     IN_SEE_EAT = 30,      // ce que fait la créature la plus proche en vue : elle mange
     IN_SEE_ATTACK = 31,   //   … elle attaque
     IN_SEE_GIVE = 32,     //   … elle donne
-    NIN = 33
+    IN_KIND = 33,         // 3 rayons : sorte de plante vue (+1 sorte A, -1 sorte B)
+    IN_KIND_HERE = 36,    // sorte de plante sous soi
+    NIN = 37
 };
 
 enum Output : int {

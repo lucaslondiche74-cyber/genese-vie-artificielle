@@ -247,6 +247,7 @@ void Renderer::handleInput() {
     if (IsKeyPressed(KEY_G)) showGraphs = !showGraphs;
     if (IsKeyPressed(KEY_P)) { showTree = !showTree; treeHover = -1; }
     if (IsKeyPressed(KEY_O)) showSocial = !showSocial;
+    if (IsKeyPressed(KEY_V)) { showTruth = !showTruth; foodTick = ~0ull; }
     if (showTree && IsKeyPressed(KEY_L)) { treeLivingOnly = !treeLivingOnly; treeScroll = 0; }
     if (IsKeyPressed(KEY_F)) follow = !follow && selectedId != 0;
     if (IsKeyPressed(KEY_HOME) || IsKeyPressed(KEY_ZERO)) { follow = false; fitCamera(); }
@@ -348,12 +349,15 @@ void Renderer::updateFoodTexture() {
     }
     foodTick = w.tick;
     foodTime = now;
-    const float leafR = 46, leafG = 168, leafB = 70, fleshR = 200, fleshG = 50, fleshB = 45;
+    const float fleshR = 200, fleshG = 50, fleshB = 45;
+    // Sorte A : vert ; sorte B : doré. Vue « vérité » (V) : les plantes toxiques en pourpre.
+    const float leaf[3][3] = {{46, 168, 70}, {196, 176, 44}, {150, 40, 110}};
     const float invPlant = 1.f / w.cfg.plantMax, invMeat = 1.f / 12.f;
     for (size_t k = 0; k < foodPx.size(); ++k) {
         float tp = std::min(1.f, w.plant[k] * invPlant), tm = std::min(1.f, w.meat[k] * invMeat);
         const Color s0 = soilPx[k];
-        float r = s0.r + (leafR - s0.r) * tp, g = s0.g + (leafG - s0.g) * tp, b = s0.b + (leafB - s0.b) * tp;
+        const float* L = leaf[showTruth && !w.nourishing((int)k) ? 2 : w.kind[k]];
+        float r = s0.r + (L[0] - s0.r) * tp, g = s0.g + (L[1] - s0.g) * tp, b = s0.b + (L[2] - s0.b) * tp;
         r += (fleshR - r) * tm; g += (fleshG - g) * tm; b += (fleshB - b) * tm;
         float tc = 0.45f * w.cover[k];  // fourrés : vert sombre bleuté
         r += (10 - r) * tc; g += (60 - g) * tc; b += (50 - b) * tc;
@@ -538,6 +542,10 @@ void Renderer::drawObservatory(float x, float y) {
          [](const StatSample& q) { return q.markRate; }, 1.f, {170, 120, 240, 255}},
         {"Cerveau", fmt("%.1f neurones", s.avgNeurons) + fmt("  · plasticité %.2f", s.avgPlasticity),
          [](const StatSample& q) { return q.avgNeurons; }, (float)NHID_MAX, {120, 200, 255, 255}},
+        {"Choix de nourriture", fmt("%.0f %% bonnes", 100.0 * s.foodChoice) + fmt(" (hasard %.0f %%)", 100.0 * s.foodChance) +
+                                    (s.choiceSample >= 10 ? fmt(" · jeunes %.0f %%", 100.0 * s.choiceYoung) + fmt(" → adultes %.0f %%", 100.0 * s.choiceOld)
+                                                          : std::string("")),
+         [](const StatSample& q) { return q.foodChoice; }, 1.f, {200, 230, 90, 255}},
         {"Apprentissage", (s.learningIndex > 0 ? fmt("×%.2f sur une vie", s.learningIndex) : std::string("pas encore mesurable")) +
                               fmt("  · enfance %.0f ticks", s.avgMaturity),
          [](const StatSample& q) { return q.learningIndex; }, 2.f, {120, 240, 200, 255}},
@@ -931,6 +939,7 @@ void Renderer::drawHelp() {
         "R                   nouveau monde",
         "P                   arbre phylogénétique",
         "O                   observatoire social",
+        "V                   vérité : plantes toxiques",
         "G / H               graphiques / cette aide",
     };
     const int n = sizeof(lines) / sizeof(*lines);

@@ -153,10 +153,36 @@ L'observatoire suit la taille des cerveaux, la plasticité, la durée de l'enfan
 
 Conclusion honnête : **pas encore d'intelligence**. Le monde ne pose pas de problème qu'un individu gagnerait à résoudre *pendant sa vie* ; tout ce qui est utile peut s'inscrire directement dans les gènes. En biologie, l'apprentissage évolue quand l'environnement change **de façon imprévisible à l'échelle d'une vie**.
 
+## Un monde imprévisible (`V`)
+
+En biologie, l'apprentissage évolue quand le monde change de façon **imprévisible à l'échelle d'une vie**. Genèse en a désormais un :
+
+- **Deux sortes de plantes**, visibles : vertes (A) et dorées (B), en petites taches.
+- Dans chaque **région** (400 × 400), l'une nourrit et l'autre est **toxique** : elle ne donne pas d'énergie et blesse, ce que la créature ressent comme de la **douleur**. Cela **s'inverse au hasard**, en moyenne tous les 2 500 ticks. Les gènes ne peuvent pas connaître la réponse.
+- Les créatures voient la **sorte** des plantes (devant elles et sous elles), jamais leur **valeur**.
+- La touche `V` montre à l'observateur la vérité du moment : les plantes toxiques apparaissent en pourpre.
+
+L'observatoire mesure la part de **bonnes bouchées** par rapport au hasard (la part de la végétation qui est nourrissante), et surtout **les mêmes individus jeunes (avant 600 ticks), puis adultes (après 1 500 ticks)**. S'ils choisissent mieux en vieillissant, seul l'apprentissage pendant la vie peut l'expliquer.
+
+**Résultats sur 300 000 ticks** (graines 42 et 2024) :
+
+| | graine 42 | graine 2024 |
+|---|---|---|
+| bonnes bouchées (hasard) | 44–58 % (28–46 %) | 46–56 % (32–46 %) |
+| mêmes individus : jeunes → adultes | 60–65 % → 50–59 % | 60–68 % → 54–60 % |
+| neurones | 12 → 6,5 | 12 → 5,8 |
+| plasticité | 0,09 → 0,37 | 0,09 → 0,17 |
+
+- ✅ Ils **discriminent** les plantes : de 10 à 17 points au-dessus du hasard, en permanence. C'est une adaptation *dans l'instant* : goûter, avoir mal, s'arrêter.
+- ❌ Ils ne **progressent pas** au cours de leur vie. Les adultes choisissent même un peu *moins bien* que lorsqu'ils étaient jeunes, peut-être parce qu'ils gardent des habitudes devenues fausses après une inversion.
+- ❌ Les cerveaux continuent de **rétrécir**, et les prédateurs s'éteignent tôt dans ce monde plus dur.
+
+Conclusion : l'environnement réclame maintenant de l'adaptation, mais l'évolution y répond par des **réflexes** bon marché plutôt que par l'**apprentissage**. 300 000 ticks ne représentent qu'environ 400 générations, peut-être trop peu pour inventer une règle d'apprentissage efficace.
+
 ## Commandes
 
 Espace pause · `+`/`-` vitesse · `T` turbo · molette/clic droit caméra · clic inspecter · `Tab` plus longue lignée ·
-`F` suivre (on passe automatiquement à la descendance quand l'individu meurt) · `P` arbre phylogénétique · `O` observatoire social · `C` couleurs · `M` météorite · `N` +50 organismes · `R` nouveau monde · `G`/`H` graphiques/aide
+`F` suivre (on passe automatiquement à la descendance quand l'individu meurt) · `P` arbre phylogénétique · `O` observatoire social · `V` vérité (plantes toxiques) · `C` couleurs · `M` météorite · `N` +50 organismes · `R` nouveau monde · `G`/`H` graphiques/aide
 
 ## Architecture
 
@@ -178,7 +204,6 @@ src/main.cpp       options, mode headless
 3. ~~Arbre phylogénétique~~ ✓. Reste à ajouter un zoom temporel et l'effectif de chaque espèce au fil du temps (diagramme en fuseaux).
 4. **Cerveaux à topologie évolutive** (type NEAT) et organes sensoriels plus riches (odorat, son).
 5. **Plantes vivantes** qui évoluent elles aussi (coévolution).
-5 ter. **Un monde imprévisible** qui rende l'apprentissage rentable : nourritures dont la valeur ou la toxicité change selon les lieux et les moments, impossibles à prévoir génétiquement.
 5 bis. **Stabilité de l'écosystème** sur de très longues durées, pour que les prédateurs ne s'éteignent pas (mondes plus grands, refuges, migrations) : c'est la condition pour que la vie sociale persiste.
 6. **Multicellularité** : des cellules qui s'agrègent et se spécialisent.
 7. **Mesures d'évolution ouverte** (activité évolutive de Bedau-Packard), pour savoir si la complexité continue de croître.

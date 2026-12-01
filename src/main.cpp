@@ -46,8 +46,10 @@ static int runHeadless(World& w, uint64_t ticks, uint64_t report) {
                         "réciproques %2.0f%%) · marquage %2.0f%%\n",
                         s.kinAggregation, s.allAggregation, 100 * s.contactKin, 100 * s.intraAttack, 100 * s.coopKill, s.signalMeaning,
                         s.giftRate, 100 * s.giftKin, 100 * s.giftReciprocal, 100 * s.markRate);
-            std::printf("          cerveau : %.1f neurones · plasticité %.3f · apprentissage ×%.2f · enfance %.0f ticks\n",
-                        s.avgNeurons, s.avgPlasticity, s.learningIndex, s.avgMaturity);
+            std::printf("          cerveau : %.1f neurones · plasticité %.3f · apprentissage ×%.2f · enfance %.0f ticks · "
+                        "bonnes bouchées %2.0f%% (hasard %2.0f%%) · mêmes individus jeunes %2.0f%% → adultes %2.0f%% (n=%d)\n",
+                        s.avgNeurons, s.avgPlasticity, s.learningIndex, s.avgMaturity, 100 * s.foodChoice,
+                        100 * s.foodChance, 100 * s.choiceYoung, 100 * s.choiceOld, s.choiceSample);
             // événements récents (ordre chronologique)
             std::vector<const Event*> fresh;
             for (const auto& e : w.events)

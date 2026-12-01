@@ -60,6 +60,7 @@ void World::reset(uint64_t seed) {
     fertility.assign((size_t)gw * gh, 0.f);
     marks.assign((size_t)gw * gh, 0.f);
     cover.assign((size_t)gw * gh, 0.f);
+    kind.assign((size_t)gw * gh, 0);
     milestones = {
         {"★ Chasse en groupe : la plupart des proies tombent sous plusieurs chasseurs"},
         {"★ Vie en groupe : les créatures recherchent leurs semblables"},
@@ -69,6 +70,7 @@ void World::reset(uint64_t seed) {
         {"★ Altruisme de parentèle : on donne aux siens bien plus que le hasard"},
         {"★ Solidarité : on épargne les siens, on attaque les étrangers"},
         {"★ Territoires : le marquage du sol se généralise"},
+        {"★ Apprentissage : en vieillissant, on choisit mieux sa nourriture"},
     };
 
     // Géographie : continents fertiles, steppes et déserts
@@ -102,8 +104,16 @@ void World::reset(uint64_t seed) {
             }
             m /= t2;
             cover[k] = smoothstep01(clampf((m - 0.5f) / 0.12f, 0.f, 1.f)) * smoothstep01(clampf((f - 0.3f) / 0.4f, 0.f, 1.f));
+            // Sorte de plante : des taches de quelques cellules, moitié A, moitié B
+            float kn = tileNoise(u * 40, v * 25, 40, 25, ns ^ 0x9e3779b9u);
+            kind[k] = kn < 0.5f ? 0 : 1;
         }
     }
+
+    rw = std::max(1, (int)std::ceil(cfg.worldW / cfg.regionSize));
+    rh = std::max(1, (int)std::ceil(cfg.worldH / cfg.regionSize));
+    goodKind.assign((size_t)rw * rh, 0);
+    for (auto& g : goodKind) g = (uint8_t)rng.randint(2);
 
     sgw = std::max(1, (int)(cfg.worldW / cfg.gridCell));
     sgh = std::max(1, (int)(cfg.worldH / cfg.gridCell));
@@ -285,6 +295,10 @@ void World::step() {
         last = now;
     };
 
+    // Le monde change : dans chaque région, la sorte nourrissante s'inverse parfois
+    const float pFlip = 1.f / cfg.flipPeriod;
+    for (auto& g : goodKind)
+        if (rng.chance(pFlip)) g ^= 1;
     growPlants();
     lap(prof.plants);
     buildGrid();
@@ -398,12 +412,16 @@ void World::sense(int i) {
     const float angs[3] = {c.angle - fov / 3.f, c.angle, c.angle + fov / 3.f};
     for (int s = 0; s < 3; ++s) {
         float ca = std::cos(angs[s]), sa = std::sin(angs[s]);
-        float v = 0;
+        float v = 0, kindSum = 0, plantSum = 0;
         for (float d : {0.35f, 0.75f}) {
             Vec2 q{wrapf(c.pos.x + ca * range * d, cfg.worldW), wrapf(c.pos.y + sa * range * d, cfg.worldH)};
             v += foodValue(q, c.g.diet);
+            int kq = cellIndex(q);
+            kindSum += plant[kq] * (kind[kq] ? -1.f : 1.f);  // on voit la couleur, pas la valeur
+            plantSum += plant[kq];
         }
         in[IN_FOOD + s] = std::tanh(v * 0.5f * norm);
+        in[IN_KIND + s] = plantSum > 0.05f ? kindSum / plantSum : 0.f;
     }
 
     // Vision des autres créatures. Les angles relatifs se lisent avec des produits
@@ -493,6 +511,10 @@ void World::sense(int i) {
     in[IN_ENERGY] = c.energy / c.maxEnergy();
     in[IN_HEALTH] = c.health;
     in[IN_FOOD_HERE] = std::tanh(foodValue(c.pos, c.g.diet) * norm);
+    {
+        int kh = cellIndex(c.pos);
+        in[IN_KIND_HERE] = plant[kh] > 0.05f ? (kind[kh] ? -1.f : 1.f) : 0.f;
+    }
     in[IN_CLOCK] = std::sin((float)c.age * 0.08f);
     in[IN_SPEED] = c.vel / c.g.speed;
 
@@ -563,8 +585,22 @@ void World::actShared(int i) {
         float tm = std::min(meat[k], bite * effM);
         plant[k] -= tp;
         meat[k] -= tm;
+        // Plante nourrissante ou toxique ? Cela dépend de la région et du moment.
+        bool good = nourishing(k);
+        float plantGain = good ? tp * (0.6f + 0.4f * effP) : 0.f;
+        if (!good && tp > 0.f) {  // toxique : pas d'énergie, et la santé en pâtit (douleur)
+            float harm = tp * cfg.toxicity;
+            c.health -= harm;
+            c.hurt += harm;
+            if (c.health <= 0.f) c.alive = false;
+        }
+        if (tp > 0.01f) {
+            (good ? soc.goodBites : soc.badBites)++;
+            if (c.age < 600) (good ? c.earlyGood : c.earlyBad)++;
+            else if (c.age > 1500) (good ? c.lateGood : c.lateBad)++;
+        }
         // Les généralistes digèrent moins bien chaque type de nourriture
-        float gain = tp * (0.6f + 0.4f * effP) + tm * (0.6f + 0.4f * effM) * cfg.meatEnergy;
+        float gain = plantGain + tm * (0.6f + 0.4f * effM) * cfg.meatEnergy;
         c.energy += gain;
         c.gained += gain;
     }
@@ -693,6 +729,7 @@ void World::checkMilestones(const StatSample& s) {
         s.gifts >= 10 && s.giftKin > s.contactKin + 0.25f,   // on donne aux siens bien plus que le hasard
         s.attacks >= 20 && s.intraAttack < s.contactKin - 0.3f,  // on épargne les siens
         s.markRate > 0.6f,
+        s.choiceSample >= 20 && s.choiceOld > s.choiceYoung + 0.1f,
     };
     for (size_t k = 0; k < milestones.size() && k < sizeof(cond) / sizeof(*cond); ++k) {
         Milestone& m = milestones[k];
@@ -864,6 +901,29 @@ void World::sampleStats() {
         }
         if (s.pop) { s.avgNeurons = (float)(nsum / s.pop); s.avgPlasticity = (float)(psum / s.pop); s.avgMaturity = (float)(msum / s.pop); }
         s.learningIndex = ln >= 10 && esum > 0 ? (float)(lsum / esum) : 0.f;
+    }
+    {  // choix alimentaire
+        int tb = soc.goodBites + soc.badBites;
+        s.foodChoice = tb ? (float)soc.goodBites / tb : 0.f;
+        double gm = 0, tm = 0;
+        for (size_t k = 0; k < plant.size(); ++k) {
+            tm += plant[k];
+            if (nourishing((int)k)) gm += plant[k];
+        }
+        s.foodChance = tm > 0 ? (float)(gm / tm) : 0.f;
+        // mêmes individus, jeunes puis adultes : seul l'apprentissage peut expliquer un progrès
+        long eg = 0, eb = 0, lg = 0, lb = 0;
+        int n = 0;
+        for (const auto& c : creatures) {
+            if (c.earlyGood + c.earlyBad >= 10 && c.lateGood + c.lateBad >= 10) {
+                eg += c.earlyGood; eb += c.earlyBad; lg += c.lateGood; lb += c.lateBad; n++;
+            }
+        }
+        s.choiceSample = n;
+        if (n >= 10) {
+            s.choiceYoung = (float)eg / (eg + eb);
+            s.choiceOld = (float)lg / (lg + lb);
+        }
     }
     s.markRate = s.pop ? (float)markers / s.pop : 0.f;
 

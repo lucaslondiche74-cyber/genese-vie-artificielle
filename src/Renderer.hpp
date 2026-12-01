@@ -45,7 +45,7 @@ private:
     int colorMode = 0;
     bool paused = false, turbo = false;
     int speedIdx = 0;
-    bool showHelp = true, showGraphs = true, showSocial = true;
+    bool showHelp = true, showGraphs = true, showSocial = true, showTruth = false;
 
     // Arbre phylogénétique
     bool showTree = false, treeLivingOnly = true;
