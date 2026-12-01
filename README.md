@@ -197,6 +197,26 @@ caffeinate -i ./genese --seed 42 --headless 20000000 --report 100000 \
 
 `caffeinate -i` (macOS) empêche la mise en veille pendant le calcul. Pour économiser la mémoire sur de très longues durées, les génomes complets des espèces éteintes sont libérés ; seuls leurs traits sont conservés pour l'arbre.
 
+### Résultat : 20 millions de ticks (graine 42, 7 527 générations, 2 h 48)
+
+| période (millions de ticks) | 0–1 | 1–3 | 3–6 | 6–10 | 10–15 | 15–20 |
+|---|---|---|---|---|---|---|
+| carnivores | 5 | 0 | 0 | 0 | 0 | 0 |
+| taille / vision | 0,57 / 39 | 0,50 / 26 | 0,50 / 26 | 0,50 / 25 | 0,50 / 26 | 0,50 / 26 |
+| neurones | 7,1 | 6,0 | 6,0 | 6,0 | 5,4 | 5,0 |
+| plasticité | 0,33 | 0,38 | 0,33 | 0,34 | 0,28 | 0,28 |
+| enfance (ticks) | 205 | 179 | 202 | 179 | 140 | 98 |
+| bonnes bouchées (hasard) | 48 (33) | 45 (30) | 43 (30) | 46 (21) | 45 (18) | 44 (17) |
+| mêmes individus jeunes → adultes | 54 → 48 | 62 → 48 | 61 → 46 | 60 → 47 | 61 → 47 | 60 → 47 |
+| sens des signaux | 0,11 | 0,12 | 0,38 | 0,41 | 0,32 | 0,28 |
+| dons (‰) / marquage (%) | 1,2 / 40 | 0,5 / 39 | 0,5 / 20 | 0,5 / 2 | 0,2 / 2 | 0,2 / 1 |
+
+Ce qu'a « choisi » l'évolution : **la simplicité**. Les prédateurs disparaissent avant le premier million de ticks. Restent de minuscules herbivores presque aveugles (vision au minimum permis), à 5 neurones, à l'enfance de plus en plus courte. Les comportements coûteux (dons, marquage) sont abandonnés.
+Deux acquis cependant : ils choisissent leur nourriture **2,6 fois mieux que le hasard** à la fin, et leurs signaux portent du sens (jalon atteint au tick 3 969 700).
+Une énigme : les **adultes choisissent systématiquement moins bien que lorsqu'ils étaient jeunes** (60 % → 47 %). Une hypothèse à tester : la plasticité, mal réglée, dégraderait les réflexes innés avec l'âge, comme un « vieillissement » du cerveau.
+
+**Leçon** : tant que la nourriture est partout et qu'on peut brouter sans regarder, percevoir et penser coûtent plus qu'ils ne rapportent. L'intelligence a besoin d'un monde où **chercher, prévoir et se coordonner** paient : ressources rares, dispersées et mobiles, prédateurs durables.
+
 ## Commandes
 
 Espace pause · `+`/`-` vitesse · `T` turbo · molette/clic droit caméra · clic inspecter · `Tab` plus longue lignée ·
