@@ -196,7 +196,14 @@ int main(int argc, char** argv) {
     Renderer r(world, bench > 0);
     r.setTreeOpen(tree);
     r.setZoom(zoom);
-    r.setSavePath(savePath.empty() ? (loadPath.empty() ? "genese.sav" : loadPath) : savePath);
+    // Une fenêtre ouverte sur une sauvegarde est une branche : F5 ne doit pas écraser
+    // le fichier d'une évolution longue qui tourne peut-être encore.
+    std::string viewSave = "genese.sav";
+    if (!loadPath.empty()) {
+        size_t dot = loadPath.rfind(".sav");
+        viewSave = (dot != std::string::npos ? loadPath.substr(0, dot) : loadPath) + "-branche.sav";
+    }
+    r.setSavePath(savePath.empty() ? viewSave : savePath);
     r.run(shot, "capture.png", bench);
     return 0;
 }
