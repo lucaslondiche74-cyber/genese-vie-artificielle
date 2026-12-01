@@ -179,10 +179,28 @@ L'observatoire mesure la part de **bonnes bouchées** par rapport au hasard (la 
 
 Conclusion : l'environnement réclame maintenant de l'adaptation, mais l'évolution y répond par des **réflexes** bon marché plutôt que par l'**apprentissage**. 300 000 ticks ne représentent qu'environ 400 générations, peut-être trop peu pour inventer une règle d'apprentissage efficace.
 
+## Évolutions longues : sauvegarde et reprise
+
+Inventer l'apprentissage demande des milliers de générations. Une évolution peut maintenant durer des heures, puis s'arrêter et reprendre **exactement** là où elle en était : tout est sauvegardé, y compris l'état du générateur aléatoire, et une reprise donne la même suite qu'une course continue (c'est vérifié).
+
+```bash
+# évolution de 20 millions de ticks, sauvegardée tous les 250 000 ticks
+caffeinate -i ./genese --seed 42 --headless 20000000 --report 100000 \
+    --save runs/longue-42.sav --checkpoint 250000 | tee runs/longue-42.log
+
+# reprendre après une interruption (Ctrl-C sauvegarde avant de quitter)
+./genese --load runs/longue-42.sav --headless 20000000 --save runs/longue-42.sav
+
+# regarder le monde évolué dans la fenêtre (F5 y sauvegarde)
+./genese --load runs/longue-42.sav
+```
+
+`caffeinate -i` (macOS) empêche la mise en veille pendant le calcul. Pour économiser la mémoire sur de très longues durées, les génomes complets des espèces éteintes sont libérés ; seuls leurs traits sont conservés pour l'arbre.
+
 ## Commandes
 
 Espace pause · `+`/`-` vitesse · `T` turbo · molette/clic droit caméra · clic inspecter · `Tab` plus longue lignée ·
-`F` suivre (on passe automatiquement à la descendance quand l'individu meurt) · `P` arbre phylogénétique · `O` observatoire social · `V` vérité (plantes toxiques) · `C` couleurs · `M` météorite · `N` +50 organismes · `R` nouveau monde · `G`/`H` graphiques/aide
+`F` suivre (on passe automatiquement à la descendance quand l'individu meurt) · `P` arbre phylogénétique · `O` observatoire social · `V` vérité (plantes toxiques) · `F5` sauvegarder · `C` couleurs · `M` météorite · `N` +50 organismes · `R` nouveau monde · `G`/`H` graphiques/aide
 
 ## Architecture
 

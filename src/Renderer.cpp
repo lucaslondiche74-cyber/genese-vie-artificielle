@@ -247,6 +247,10 @@ void Renderer::handleInput() {
     if (IsKeyPressed(KEY_G)) showGraphs = !showGraphs;
     if (IsKeyPressed(KEY_P)) { showTree = !showTree; treeHover = -1; }
     if (IsKeyPressed(KEY_O)) showSocial = !showSocial;
+    if (IsKeyPressed(KEY_F5)) {
+        std::string err;
+        w.note(w.save(savePath, &err) ? "Monde sauvegardé dans " + savePath : "⚠ Sauvegarde impossible : " + err);
+    }
     if (IsKeyPressed(KEY_V)) { showTruth = !showTruth; foodTick = ~0ull; }
     if (showTree && IsKeyPressed(KEY_L)) { treeLivingOnly = !treeLivingOnly; treeScroll = 0; }
     if (IsKeyPressed(KEY_F)) follow = !follow && selectedId != 0;
@@ -940,6 +944,7 @@ void Renderer::drawHelp() {
         "P                   arbre phylogénétique",
         "O                   observatoire social",
         "V                   vérité : plantes toxiques",
+        "F5                  sauvegarder le monde",
         "G / H               graphiques / cette aide",
     };
     const int n = sizeof(lines) / sizeof(*lines);

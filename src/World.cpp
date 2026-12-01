@@ -115,12 +115,7 @@ void World::reset(uint64_t seed) {
     goodKind.assign((size_t)rw * rh, 0);
     for (auto& g : goodKind) g = (uint8_t)rng.randint(2);
 
-    sgw = std::max(1, (int)(cfg.worldW / cfg.gridCell));
-    sgh = std::max(1, (int)(cfg.worldH / cfg.gridCell));
-    sgCellW = cfg.worldW / sgw;
-    sgCellH = cfg.worldH / sgh;
-    cellStart.assign((size_t)sgw * sgh + 1, 0);
-    cellCursor.assign((size_t)sgw * sgh, 0);
+    setupSpatialGrid();
 
     spawnRandom(cfg.initialPopulation);
     pushEvent("Le monde s'éveille : " + std::to_string(cfg.initialPopulation) +
@@ -203,7 +198,8 @@ int World::newSpecies(const Genome& g, int parent) {
     Species s;
     s.id = (int)species.size();
     s.parent = parent;
-    s.rep = g;
+    s.rep = {g.hue, g.diet, g.size, g.speed, g.sense};
+    s.founder = std::make_shared<Genome>(g);
     s.born = tick;
     s.name = makeName();
     species.push_back(std::move(s));
@@ -353,6 +349,15 @@ void World::step() {
     lap(prof.stats);
     if (profiling) prof.ticks++;
     ++tick;
+}
+
+void World::setupSpatialGrid() {
+    sgw = std::max(1, (int)(cfg.worldW / cfg.gridCell));
+    sgh = std::max(1, (int)(cfg.worldH / cfg.gridCell));
+    sgCellW = cfg.worldW / sgw;
+    sgCellH = cfg.worldH / sgh;
+    cellStart.assign((size_t)sgw * sgh + 1, 0);
+    cellCursor.assign((size_t)sgw * sgh, 0);
 }
 
 void World::growPlants() {
@@ -807,7 +812,8 @@ void World::resolveDeaths() {
 void World::resolveBirths() {
     for (auto& b : births) {
         int sp = b.parentSpecies;
-        if (b.g.distance(species[sp].rep) > cfg.speciesThreshold) sp = newSpecies(b.g, b.parentSpecies);
+        const Genome* ref = species[sp].founder.get();
+        if (!ref || b.g.distance(*ref) > cfg.speciesThreshold) sp = newSpecies(b.g, b.parentSpecies);
         addCreature(b.g, b.pos, b.energy, b.parentId, sp, b.generation);
         totalBirths++;
     }
@@ -937,6 +943,8 @@ void World::sampleStats() {
     s.giftReciprocal = soc.gifts ? (float)soc.reciprocalGifts / soc.gifts : 0.f;
     soc = SocialCounters{};
     checkMilestones(s);
+    for (auto& sp : species)  // libère les génomes des espèces éteintes
+        if (sp.alive == 0 && sp.founder) sp.founder.reset();
 
     history.push_back(s);
     if ((int)history.size() > cfg.historyCap) history.erase(history.begin(), history.begin() + cfg.historyCap / 4);

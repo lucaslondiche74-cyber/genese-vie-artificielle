@@ -15,6 +15,7 @@ public:
     void run(int shotFrame = 0, const char* shotPath = nullptr, int benchFrames = 0);
     void setTreeOpen(bool open) { showTree = open; }
     void setZoom(float z) { if (z > 0) cam.zoom = z; }
+    void setSavePath(std::string p) { savePath = std::move(p); }
 
 private:
     struct Flash {
@@ -45,6 +46,7 @@ private:
     int colorMode = 0;
     bool paused = false, turbo = false;
     int speedIdx = 0;
+    std::string savePath = "genese.sav";
     bool showHelp = true, showGraphs = true, showSocial = true, showTruth = false;
 
     // Arbre phylogénétique

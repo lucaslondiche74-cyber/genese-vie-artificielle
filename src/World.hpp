@@ -72,7 +72,13 @@ struct Creature {
 struct Species {
     int id = 0, parent = -1;
     std::string name;
-    Genome rep;              // génome fondateur (référence pour la spéciation)
+    // Traits de la souche, conservés pour toujours (arbre, fiches)
+    struct Traits {
+        float hue = 0, diet = 0, size = 0, speed = 0, sense = 0;
+    } rep;
+    // Génome fondateur complet (référence pour la spéciation) : libéré quand l'espèce
+    // s'éteint, pour que des millions de ticks ne remplissent pas la mémoire.
+    std::shared_ptr<Genome> founder;
     int alive = 0, totalBorn = 0, peak = 0;
     uint64_t born = 0, extinct = 0;
     bool established = false;
@@ -128,6 +134,10 @@ public:
     }
     int milestonesTotal() const { return (int)milestones.size(); }
     void reset(uint64_t seed);
+    // Sauvegarde / reprise exactes (voir Save.cpp)
+    bool save(const std::string& path, std::string* err = nullptr) const;
+    bool load(const std::string& path, std::string* err = nullptr);
+    void note(std::string text) { pushEvent(std::move(text)); }
     void step();
 
     // Interventions de "l'observateur"
@@ -187,6 +197,7 @@ private:
         uint64_t seed;           // graine propre à cette naissance : déterministe quel que soit le thread
     };
 
+    void setupSpatialGrid();
     void growPlants();
     void growRows(int y0, int y1);
     void buildGrid();

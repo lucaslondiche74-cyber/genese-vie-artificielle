@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
+#include <csignal>
 #include <string>
 
 using namespace gen;
@@ -20,6 +22,9 @@ static void printUsage() {
         "  --zoom Z          zoom initial de la caméra\n"
         "  --warmup TICKS    fait évoluer le monde N ticks avant d'ouvrir la fenêtre\n"
         "  --profile         (headless) temps moyen de chaque phase du tick\n"
+        "  --save FICHIER    sauvegarde le monde (fin de simulation, Ctrl-C, F5 dans la fenêtre)\n"
+        "  --load FICHIER    reprend un monde sauvegardé, exactement là où il s'était arrêté\n"
+        "  --checkpoint N    (headless) sauvegarde aussi tous les N ticks (défaut : 100000 avec --save)\n"
         "  --bench FRAMES    mesure le temps de rendu (sans vsync) puis quitte\n"
         "  --tree            ouvre l'arbre phylogénétique au démarrage\n"
         "  --scale K         taille du monde (x K en largeur et hauteur ; 2 = 4x la surface)\n"
@@ -28,17 +33,35 @@ static void printUsage() {
         "  -h, --help        cette aide\n");
 }
 
-static int runHeadless(World& w, uint64_t ticks, uint64_t report) {
+static std::atomic<bool> g_stop{false};
+static void onSignal(int) { g_stop = true; }
+
+static bool saveWorld(const World& w, const std::string& path) {
+    std::string err;
+    if (!w.save(path, &err)) {
+        std::fprintf(stderr, "\n⚠ Sauvegarde impossible : %s\n", err.c_str());
+        return false;
+    }
+    return true;
+}
+
+static int runHeadless(World& w, uint64_t ticks, uint64_t report, const std::string& savePath,
+                       uint64_t checkpoint) {
+    std::signal(SIGINT, onSignal);  // Ctrl-C : on sauvegarde avant de quitter
+    std::signal(SIGTERM, onSignal);
     auto t0 = std::chrono::steady_clock::now();
     std::printf("%9s %6s %6s %6s %6s %7s %5s %6s %6s %6s %6s %6s\n", "tick", "pop", "herb", "omni", "carn",
                 "espèces", "étab", "taille", "vit", "vision", "régime", "gén");
     size_t evShown = 0;
     uint64_t evTick = 0;
-    for (uint64_t t = 0; t <= ticks; ++t) {
+    uint64_t done = 0;
+    for (uint64_t t = 0; t < ticks && !g_stop; ++t) {
         w.step();
-        if (t % report == 0 && !w.history.empty()) {
+        done++;
+        if (!savePath.empty() && checkpoint > 0 && w.tick % checkpoint == 0) saveWorld(w, savePath);
+        if ((w.tick - 1) % report == 0 && !w.history.empty()) {
             const StatSample& s = w.history.back();
-            std::printf("%9llu %6d %6d %6d %6d %7d %5d %6.2f %6.2f %6.0f %6.2f %6d\n", (unsigned long long)t, s.pop,
+            std::printf("%9llu %6d %6d %6d %6d %7d %5d %6.2f %6.2f %6.0f %6.2f %6d\n", (unsigned long long)s.tick, s.pop,
                         s.herb, s.omni, s.carn, s.speciesAlive, s.speciesEstablished, s.avgSize, s.avgSpeed,
                         s.avgSense, s.avgDiet, s.maxGeneration);
             std::printf("          social : agrégation parenté %.2f× / tous %.2f× · contacts avec sa parenté (hasard) %2.0f%% · attaques intra-espèce %2.0f%% · "
@@ -61,6 +84,11 @@ static int runHeadless(World& w, uint64_t ticks, uint64_t report) {
             std::fflush(stdout);
         }
     }
+    if (g_stop) std::printf("\nInterrompu au tick %llu.\n", (unsigned long long)w.tick);
+    if (!savePath.empty() && saveWorld(w, savePath))
+        std::printf("Monde sauvegardé dans %s (tick %llu) : reprise avec --load %s\n", savePath.c_str(),
+                    (unsigned long long)w.tick, savePath.c_str());
+    ticks = done;
     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("\nMonde %.0f x %.0f, %d threads.\n", w.cfg.worldW, w.cfg.worldH, w.threadCount());
     std::printf("%llu ticks en %.1f s (%.0f ticks/s). Naissances %llu, morts %llu, prédations %llu.\n",
@@ -96,6 +124,8 @@ int main(int argc, char** argv) {
     float scale = 1.f;
     bool tree = false;
     int bench = 0;
+    std::string savePath, loadPath;
+    uint64_t checkpoint = 0;
     bool profile = false;
     uint64_t warmup = 0;
     float zoom = 0;
@@ -117,6 +147,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--zoom")) zoom = (float)std::atof(next("--zoom"));
         else if (!std::strcmp(argv[i], "--warmup")) warmup = std::strtoull(next("--warmup"), nullptr, 10);
         else if (!std::strcmp(argv[i], "--profile")) profile = true;
+        else if (!std::strcmp(argv[i], "--save")) savePath = next("--save");
+        else if (!std::strcmp(argv[i], "--load")) loadPath = next("--load");
+        else if (!std::strcmp(argv[i], "--checkpoint")) checkpoint = std::strtoull(next("--checkpoint"), nullptr, 10);
         else if (!std::strcmp(argv[i], "--bench")) bench = std::atoi(next("--bench"));
         else if (!std::strcmp(argv[i], "--pop")) cfg.initialPopulation = std::atoi(next("--pop"));
         else if (!std::strcmp(argv[i], "-h") || !std::strcmp(argv[i], "--help")) { printUsage(); return 0; }
@@ -132,6 +165,16 @@ int main(int argc, char** argv) {
         cfg.maxPopulation = (int)(cfg.maxPopulation * a);
     }
     World world(cfg);
+    if (!loadPath.empty()) {
+        std::string err;
+        if (!world.load(loadPath, &err)) {
+            std::fprintf(stderr, "Reprise impossible : %s\n", err.c_str());
+            return 1;
+        }
+        std::fprintf(stderr, "Monde repris : %s, tick %llu, %zu créatures, %zu espèces apparues.\n", loadPath.c_str(),
+                     (unsigned long long)world.tick, world.creatures.size(), world.species.size());
+    }
+    if (!savePath.empty() && checkpoint == 0) checkpoint = 100000;
     // Fait évoluer le monde avant de commencer, avec une progression visible dans le terminal
     if (warmup > 0) {
         auto t0 = std::chrono::steady_clock::now();
@@ -148,11 +191,12 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "\n");
     }
     world.profiling = profile;
-    if (headless > 0) return runHeadless(world, headless, report);
+    if (headless > 0) return runHeadless(world, headless, report, savePath, checkpoint);
 
     Renderer r(world, bench > 0);
     r.setTreeOpen(tree);
     r.setZoom(zoom);
+    r.setSavePath(savePath.empty() ? (loadPath.empty() ? "genese.sav" : loadPath) : savePath);
     r.run(shot, "capture.png", bench);
     return 0;
 }
