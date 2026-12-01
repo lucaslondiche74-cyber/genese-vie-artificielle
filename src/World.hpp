@@ -48,6 +48,15 @@ struct Creature {
 
     bool alive = true, eating = false, attacking = false, giving = false;
     uint64_t killTick = 0;
+
+    // Maladie
+    bool infected = false;
+    float antigen = 0.f, virulence = 0.f;    // souche portée
+    bool immune = false;
+    float immuneAntigen = 0.f;               // souche contre laquelle on est immunisé
+    bool catching = false;                   // contagion décidée en perception, appliquée ensuite
+    float catchAntigen = 0.f, catchVirulence = 0.f;
+    bool sawSick = false;
     bool consumed = false;       // dévoré par un prédateur (sa chair a déjà été répartie)
     int target = -1, mate = -1;  // indices valables pendant un tick
     // Observatoire : ce que la créature a vécu ce tick-ci (calculé en perception)
@@ -111,6 +120,13 @@ struct StatSample {
     float foodChance = 0;      // HASARD : part de la végétation qui est nourrissante
     float choiceYoung = 0, choiceOld = 0;  // mêmes individus : avant 600 ticks / après 1500 ticks
     int choiceSample = 0;
+
+    // Maladies et diversité
+    float prevalence = 0;      // part des créatures malades
+    float avgVirulence = 0;    // virulence moyenne des souches en circulation
+    float markerDiversity = 0; // diversité des types immunitaires (0 = tous pareils, 1 = maximale)
+    // Dialectes : les régions associent-elles des signaux différents aux mêmes situations ?
+    float dialect = 0, dialectChance = 0;
     int attacks = 0, kills = 0, gifts = 0;
 };
 
@@ -120,6 +136,11 @@ struct Event {
 };
 
 const char* dietLabel(float diet);
+
+// Digestion : un intestin généraliste perd un peu d'efficacité, pas la moitié.
+// Ainsi l'omnivorie est viable, et la carnivorie peut réapparaître pas à pas.
+inline float plantEfficiency(float diet) { return 1.f - diet * diet; }
+inline float meatEfficiency(float diet) { return 1.f - (1.f - diet) * (1.f - diet); }
 
 constexpr float SOCIAL_RADIUS = 40.f;
 
@@ -161,6 +182,7 @@ public:
     std::vector<float> plant, meat, fertility;
     std::vector<float> marks;  // marques déposées par les créatures (stigmergie)
     std::vector<float> cover;  // fourrés (0..1) : refuges pour les petits corps
+    std::vector<float> mountain;  // crêtes (0..1) : barrières entre régions
     std::vector<uint8_t> kind;     // sorte de plante de chaque cellule (0 = A, 1 = B)
     std::vector<uint8_t> goodKind; // par région : la sorte actuellement nourrissante
     int rw = 1, rh = 1;            // nombre de régions
@@ -239,7 +261,8 @@ private:
     // la perception lit ces tableaux contigus au lieu de structures Creature de 2 Ko.
     struct Snap {
         float x, y, radius, size, diet, cover;
-        bool eating, attacking, giving;
+        bool eating, attacking, giving, infected;
+        float antigen, virulence;
         float signal[NCHAN];
         int species;
         uint32_t id;

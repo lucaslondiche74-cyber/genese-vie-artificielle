@@ -30,7 +30,9 @@ enum Input : int {
     IN_SEE_GIVE = 32,     //   … elle donne
     IN_KIND = 33,         // 3 rayons : sorte de plante vue (+1 sorte A, -1 sorte B)
     IN_KIND_HERE = 36,    // sorte de plante sous soi
-    NIN = 37
+    IN_SICK_SELF = 37,    // je suis malade (je le ressens)
+    IN_SICK_NEAR = 38,    // la créature la plus proche en vue a l'air malade
+    NIN = 39
 };
 
 enum Output : int {

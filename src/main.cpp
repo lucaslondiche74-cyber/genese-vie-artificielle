@@ -73,6 +73,9 @@ static int runHeadless(World& w, uint64_t ticks, uint64_t report, const std::str
                         "bonnes bouchées %2.0f%% (hasard %2.0f%%) · mêmes individus jeunes %2.0f%% → adultes %2.0f%% (n=%d)\n",
                         s.avgNeurons, s.avgPlasticity, s.learningIndex, s.avgMaturity, 100 * s.foodChoice,
                         100 * s.foodChance, 100 * s.choiceYoung, 100 * s.choiceOld, s.choiceSample);
+            std::printf("          monde : malades %2.0f%% (virulence %.2f) · diversité immunitaire %.2f · "
+                        "dialectes %.3f (hasard %.3f)\n",
+                        100 * s.prevalence, s.avgVirulence, s.markerDiversity, s.dialect, s.dialectChance);
             // événements récents (ordre chronologique)
             std::vector<const Event*> fresh;
             for (const auto& e : w.events)

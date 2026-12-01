@@ -14,6 +14,7 @@ struct Genome {
     float fov = 1.5f;        // 0.3 .. 3.1 : champ visuel (radians)
     float diet = 0.f;        // 0 herbivore .. 1 carnivore
     float hue = 0.f;         // 0 .. 360   : couleur (marqueur de lignée neutre)
+    float marker = 0.f;      // 0 .. 1     : type immunitaire (cible des parasites qui lui ressemblent)
 
     // Stratégie de vie
     float reproFrac = 0.6f;  // part de l'énergie max requise pour se reproduire

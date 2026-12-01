@@ -12,6 +12,7 @@ Genome Genome::random(Rng& r) {
     // La soupe primordiale est surtout herbivore, avec quelques charognards/chasseurs potentiels
     g.diet = r.chance(0.85f) ? r.range(0.f, 0.2f) : r.range(0.6f, 1.f);
     g.hue = r.range(0.f, 360.f);
+    g.marker = r.uniform();
     g.reproFrac = r.range(0.5f, 0.8f);
     g.investFrac = r.range(0.3f, 0.5f);
     g.sexual = r.range(0.f, 0.3f);
@@ -47,6 +48,7 @@ Genome Genome::mutated(Rng& r, float scale) const {
     mut(g.investFrac, 0.1f, 0.7f, 0.03f);
     mut(g.sexual, 0.f, 1.f, 0.05f);
     g.hue = wrapf(g.hue + r.normal() * 4.f * scale, 360.f);  // dérive neutre continue
+    if (r.chance(pTrait)) g.marker = wrapf(g.marker + r.normal() * 0.03f * scale, 1.f);
     if (r.chance(0.3f)) g.mutRate = clampf(g.mutRate * std::exp(r.normal() * 0.2f), 0.003f, 0.3f);
 
     for (auto& x : g.w) {
@@ -76,6 +78,7 @@ Genome Genome::crossover(const Genome& a, const Genome& b, Rng& r) {
     pick(g.fov, b.fov);
     pick(g.diet, b.diet);
     pick(g.hue, b.hue);
+    pick(g.marker, b.marker);
     pick(g.reproFrac, b.reproFrac);
     pick(g.investFrac, b.investFrac);
     pick(g.sexual, b.sexual);

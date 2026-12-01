@@ -27,6 +27,18 @@ static float tileNoise(float u, float v, int px, int py, uint32_t s) {
     return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
 }
 
+// Aléa propre à une créature et à un tick : déterministe quel que soit le thread.
+static uint64_t mixHash(uint64_t a, uint64_t b) {
+    uint64_t z = a * 0x9E3779B97F4A7C15ull ^ (b + 0x632BE59BD9B4E019ull + (a << 6) + (a >> 2));
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return z ^ (z >> 31);
+}
+static float circDist(float a, float b) {
+    float d = std::fabs(a - b);
+    return d > 0.5f ? 1.f - d : d;
+}
+
 const char* dietLabel(float diet) {
     if (diet < 0.35f) return "herbivore";
     if (diet < 0.65f) return "omnivore";
@@ -61,6 +73,7 @@ void World::reset(uint64_t seed) {
     marks.assign((size_t)gw * gh, 0.f);
     cover.assign((size_t)gw * gh, 0.f);
     kind.assign((size_t)gw * gh, 0);
+    mountain.assign((size_t)gw * gh, 0.f);
     milestones = {
         {"★ Chasse en groupe : la plupart des proies tombent sous plusieurs chasseurs"},
         {"★ Vie en groupe : les créatures recherchent leurs semblables"},
@@ -71,6 +84,7 @@ void World::reset(uint64_t seed) {
         {"★ Solidarité : on épargne les siens, on attaque les étrangers"},
         {"★ Territoires : le marquage du sol se généralise"},
         {"★ Apprentissage : en vieillissant, on choisit mieux sa nourriture"},
+        {"★ Dialectes : les régions n'associent plus les mêmes signaux aux mêmes situations"},
     };
 
     // Géographie : continents fertiles, steppes et déserts
@@ -104,6 +118,14 @@ void World::reset(uint64_t seed) {
             }
             m /= t2;
             cover[k] = smoothstep01(clampf((m - 0.5f) / 0.12f, 0.f, 1.f)) * smoothstep01(clampf((f - 0.3f) / 0.4f, 0.f, 1.f));
+            // Montagnes : crêtes d'un bruit de grande échelle, qui découpent le monde en régions
+            float rn = 0.65f * tileNoise(u * 4, v * 3, 4, 3, ns ^ 0x27d4eb2fu) +
+                       0.35f * tileNoise(u * 8, v * 6, 8, 6, ns ^ 0x165667b1u);
+            float ridge = 1.f - std::fabs(2.f * rn - 1.f);
+            mountain[k] = smoothstep01(clampf((ridge - 0.88f) / 0.07f, 0.f, 1.f));
+            fertility[k] *= 1.f - 0.95f * mountain[k];
+            plant[k] = fertility[k] * cfg.plantMax * 0.6f;
+            cover[k] *= 1.f - mountain[k];
             // Sorte de plante : des taches de quelques cellules, moitié A, moitié B
             float kn = tileNoise(u * 40, v * 25, 40, 25, ns ^ 0x9e3779b9u);
             kind[k] = kn < 0.5f ? 0 : 1;
@@ -295,6 +317,15 @@ void World::step() {
     const float pFlip = 1.f / cfg.flipPeriod;
     for (auto& g : goodKind)
         if (rng.chance(pFlip)) g ^= 1;
+    // Réservoir sauvage : de temps en temps, une nouvelle souche passe à une créature
+    if (!creatures.empty() && rng.chance(std::min(1.f, cfg.spillover * creatures.size()))) {
+        Creature& c = creatures[rng.randint((int)creatures.size())];
+        if (!c.infected) {
+            c.infected = true;
+            c.antigen = rng.uniform();
+            c.virulence = rng.range(0.1f, 0.6f);
+        }
+    }
     growPlants();
     lap(prof.plants);
     buildGrid();
@@ -400,7 +431,7 @@ void World::buildGrid() {
     for (int k = 0; k < n; ++k) {
         const Creature& c = creatures[sorted[k]];
         snap[k] = {c.pos.x, c.pos.y, c.radius(), c.g.size, c.g.diet, cover[cellIndex(c.pos)],
-                   c.eating, c.attacking, c.giving,
+                   c.eating, c.attacking, c.giving, c.infected, c.antigen, c.virulence,
                    {c.signal[0], c.signal[1], c.signal[2]},
                    c.species, c.id};
     }
@@ -446,6 +477,8 @@ void World::sense(int i) {
     int kinNear = 0, allNear = 0;
     bool sawPredator = false;
     float hear[NCHAN] = {0.f, 0.f, 0.f};
+    int sickContact = -1;
+    float sickDist = 1e30f;
     forNeighbors(c.pos, std::max(range, SOCIAL_RADIUS), [&](int k) {
         if (sorted[k] == i) return;
         const Snap& o = snap[k];
@@ -471,6 +504,7 @@ void World::sense(int i) {
         float dot = (dx * hx + dy * hy) * inv;    // cos de l'angle relatif
         float crs = (hx * dy - hy * dx) * inv;    // sin de l'angle relatif
         if (dist < cr + o.radius + 4.f) {
+            if (o.infected && dist < sickDist) { sickDist = dist; sickContact = k; }
             if (dot > cosFront && dist < bestT) { bestT = dist; c.target = sorted[k]; }
             if (o.species == c.species && dist < bestM) { bestM = dist; c.mate = sorted[k]; }
         }
@@ -478,6 +512,20 @@ void World::sense(int i) {
         int s = dot >= cosThird ? 1 : (crs < 0.f ? 0 : 2);
         if (dist < best[s]) { best[s] = dist; bk[s] = k; }
     });
+    // Contagion : le contact le plus proche est-il malade, et sa souche me correspond-elle ?
+    c.catching = false;
+    if (!c.infected && sickContact >= 0) {
+        const Snap& o = snap[sickContact];
+        float d = circDist(o.antigen, c.g.marker) / cfg.infectWidth;
+        float p = cfg.infectRate * std::sqrt(o.virulence) * std::exp(-d * d);
+        bool protectedByImmunity = c.immune && circDist(o.antigen, c.immuneAntigen) < 0.5f * cfg.infectWidth;
+        Rng hr(mixHash(tick, c.id));
+        if (!protectedByImmunity && hr.uniform() < p) {
+            c.catching = true;  // la souche mute un peu en passant d'un hôte à l'autre
+            c.catchAntigen = wrapf(o.antigen + hr.normal() * 0.02f, 1.f);
+            c.catchVirulence = clampf(o.virulence + hr.normal() * 0.02f, 0.05f, 1.f);
+        }
+    }
     c.kinNear = kinNear;
     c.allNear = allNear;
     c.sawPredator = sawPredator;
@@ -502,6 +550,7 @@ void World::sense(int i) {
     // Plaisir et douleur : ce que le tick précédent a apporté au corps
     in[IN_PLEASURE] = fastTanh(c.gained / (0.02f * c.maxEnergy()));
     in[IN_PAIN] = fastTanh(c.hurt * 10.f);
+    in[IN_SICK_SELF] = c.infected ? 1.f : 0.f;
     {  // ce que fait la créature la plus proche en vue (base possible de l'imitation)
         int nearest = -1;
         float nd = 1e30f;
@@ -510,6 +559,8 @@ void World::sense(int i) {
         in[IN_SEE_EAT] = nearest >= 0 && snap[nearest].eating ? 1.f : 0.f;
         in[IN_SEE_ATTACK] = nearest >= 0 && snap[nearest].attacking ? 1.f : 0.f;
         in[IN_SEE_GIVE] = nearest >= 0 && snap[nearest].giving ? 1.f : 0.f;
+        in[IN_SICK_NEAR] = nearest >= 0 && snap[nearest].infected ? 1.f : 0.f;
+        c.sawSick = in[IN_SICK_NEAR] > 0.f;
     }
 
     // Proprioception
@@ -540,10 +591,12 @@ void World::actLocal(int i) {
     c.angle = wrapAngle(c.angle + o[OUT_TURN] * 0.22f);
     float th = o[OUT_THRUST];
     c.vel = th > 0 ? th * c.g.speed : th * c.g.speed * 0.3f;
+    const int here = cellIndex(c.pos);
     {  // les fourrés freinent les grands corps (les petits s'y faufilent)
         float bulk = clampf((c.g.size - 0.6f) / 1.2f, 0.f, 1.f);
-        c.vel *= 1.f - cfg.coverDrag * cover[cellIndex(c.pos)] * bulk;
+        c.vel *= 1.f - cfg.coverDrag * cover[here] * bulk;
     }
+    c.vel *= 1.f - cfg.mountainDrag * mountain[here];  // les crêtes se franchissent à grand-peine
     c.pos.x = wrapf(c.pos.x + std::cos(c.angle) * c.vel, cfg.worldW);
     c.pos.y = wrapf(c.pos.y + std::sin(c.angle) * c.vel, cfg.worldH);
     c.signal[0] = o[OUT_SIGNAL];
@@ -557,6 +610,26 @@ void World::actLocal(int i) {
                  cfg.neuronCost * c.g.neurons + cfg.plasticityCost * c.g.plasticity();
     c.gained = 0.f;  // remis à zéro : les actions de ce tick vont les remplir
     c.hurt = 0.f;
+    cost += cfg.mountainCost * mountain[here] * s2;
+
+    // Maladie : contagion décidée en perception, puis effets et guérison
+    if (c.catching) {
+        c.infected = true;
+        c.antigen = c.catchAntigen;
+        c.virulence = c.catchVirulence;
+        c.catching = false;
+    }
+    if (c.infected) {
+        cost += cfg.diseaseDrain * c.virulence * s2;
+        c.health -= cfg.diseaseHarm * c.virulence;
+        c.hurt += cfg.diseaseHarm * c.virulence;
+        Rng hr(mixHash(tick ^ 0xD15EA5Eull, c.id));
+        if (hr.uniform() < cfg.recoveryRate) {  // guérison : immunité contre cette souche
+            c.infected = false;
+            c.immune = true;
+            c.immuneAntigen = c.antigen;
+        }
+    }
     c.eating = o[OUT_EAT] > 0;
     if (c.eating) cost += 0.003f * s2 * o[OUT_EAT];
     if (o[OUT_ATTACK] > 0 && c.target >= 0) cost += 0.01f * s2 * o[OUT_ATTACK];
@@ -585,16 +658,24 @@ void World::actShared(int i) {
     if (c.eating) {
         int k = cellIndex(c.pos);
         float bite = 0.5f * s2 * o[OUT_EAT];
-        float effP = 1.f - c.g.diet, effM = c.g.diet;
-        float tp = std::min(plant[k], bite * effP);
-        float tm = std::min(meat[k], bite * effM);
+        const float effP = plantEfficiency(c.g.diet), effM = meatEfficiency(c.g.diet);
+        // On mange d'abord ce qu'on digère le mieux, dans la limite d'une bouchée.
+        float tm = effM > 0.05f ? std::min(meat[k], bite) : 0.f;
+        float tp = effP > 0.05f ? std::min(plant[k], bite - tm) : 0.f;
+        if (effP * 1.f > effM * cfg.meatEnergy) {  // plutôt herbivore : les plantes d'abord
+            tp = effP > 0.05f ? std::min(plant[k], bite) : 0.f;
+            tm = effM > 0.05f ? std::min(meat[k], bite - tp) : 0.f;
+        }
         plant[k] -= tp;
         meat[k] -= tm;
         // Plante nourrissante ou toxique ? Cela dépend de la région et du moment.
         bool good = nourishing(k);
-        float plantGain = good ? tp * (0.6f + 0.4f * effP) : 0.f;
+        // pendant la jeunesse du monde, les plantes « toxiques » nourrissent encore un peu
+        float young = cfg.toxicityRamp > 0 ? std::max(0.f, 1.f - (float)tick / cfg.toxicityRamp) : 0.f;
+        float plantGain = tp * effP * (good ? 1.f : young);
         if (!good && tp > 0.f) {  // toxique : pas d'énergie, et la santé en pâtit (douleur)
-            float harm = tp * cfg.toxicity;
+            float ramp = cfg.toxicityRamp > 0 ? std::min(1.f, (float)tick / cfg.toxicityRamp) : 1.f;
+            float harm = tp * cfg.toxicity * ramp;
             c.health -= harm;
             c.hurt += harm;
             if (c.health <= 0.f) c.alive = false;
@@ -604,8 +685,7 @@ void World::actShared(int i) {
             if (c.age < 600) (good ? c.earlyGood : c.earlyBad)++;
             else if (c.age > 1500) (good ? c.lateGood : c.lateBad)++;
         }
-        // Les généralistes digèrent moins bien chaque type de nourriture
-        float gain = plantGain + tm * (0.6f + 0.4f * effM) * cfg.meatEnergy;
+        float gain = plantGain + tm * effM * cfg.meatEnergy;
         c.energy += gain;
         c.gained += gain;
     }
@@ -718,7 +798,7 @@ void World::applyMetabolism(int i) {
     c.intake = c.intake * 0.99f + 0.01f * (c.gained / maxE);
     if (c.age == 400) c.earlyIntake = std::max(c.intake, 1e-6f);
     c.energy = std::min(c.energy - c.pendingCost, maxE);
-    if (c.energy <= 0.f || c.age > cfg.maxAge) c.alive = false;
+    if (c.energy <= 0.f || c.health <= 0.f || c.age > cfg.maxAge) c.alive = false;
 }
 
 void World::checkMilestones(const StatSample& s) {
@@ -735,6 +815,7 @@ void World::checkMilestones(const StatSample& s) {
         s.attacks >= 20 && s.intraAttack < s.contactKin - 0.3f,  // on épargne les siens
         s.markRate > 0.6f,
         s.choiceSample >= 20 && s.choiceOld > s.choiceYoung + 0.1f,
+        s.dialectChance > 0.f && s.dialect > 2.f * s.dialectChance && s.dialect > 0.1f,
     };
     for (size_t k = 0; k < milestones.size() && k < sizeof(cond) / sizeof(*cond); ++k) {
         Milestone& m = milestones[k];
@@ -764,8 +845,10 @@ void World::shareCarcasses() {
                 Creature& a = creatures[st.attacker];
                 if (!a.alive) continue;
                 float share = carcass * st.damage / total;
-                float taken = std::max(0.f, std::min(share * a.g.diet, (a.maxEnergy() - a.energy) / cfg.meatEnergy));
-                float gain = taken * (0.6f + 0.4f * a.g.diet) * cfg.meatEnergy;
+                const float eM = meatEfficiency(a.g.diet);
+                if (eM < 0.05f) continue;  // un herbivore strict ne peut pas manger la proie
+                float taken = std::max(0.f, std::min(share, (a.maxEnergy() - a.energy) / (eM * cfg.meatEnergy)));
+                float gain = taken * eM * cfg.meatEnergy;
                 a.energy += gain;
                 a.gained += gain;
                 left -= taken;
@@ -941,6 +1024,60 @@ void World::sampleStats() {
     s.giftRate = s.pop ? 1000.f * soc.gifts / ((float)s.pop * cfg.statInterval) : 0.f;
     s.giftKin = soc.gifts ? (float)soc.kinGifts / soc.gifts : 0.f;
     s.giftReciprocal = soc.gifts ? (float)soc.reciprocalGifts / soc.gifts : 0.f;
+    {  // maladies et diversité immunitaire
+        int sick = 0;
+        double vir = 0;
+        int hist[16] = {0};
+        for (const auto& c : creatures) {
+            if (c.infected) { sick++; vir += c.virulence; }
+            hist[std::min(15, (int)(c.g.marker * 16.f))]++;
+        }
+        s.prevalence = s.pop ? (float)sick / s.pop : 0.f;
+        s.avgVirulence = sick ? (float)(vir / sick) : 0.f;
+        double H = 0;
+        for (int b = 0; b < 16; ++b)
+            if (hist[b]) { double q = (double)hist[b] / s.pop; H -= q * std::log(q); }
+        s.markerDiversity = s.pop ? (float)(H / std::log(16.0)) : 0.f;
+    }
+    {  // dialectes : « vocabulaire » de chaque grande région = signal émis quand une situation
+       // est vécue, moins signal émis sinon. On compare les régions entre elles, et au hasard
+       // (mêmes créatures réparties dans des régions tirées au sort).
+        constexpr int RX = 3, RY = 2, NR = RX * RY, NCTX = 4;
+        auto vocabDistance = [&](auto regionOf) {
+            double on[NR][NCTX][NCHAN] = {}, off[NR][NCTX][NCHAN] = {};
+            int non[NR][NCTX] = {}, noff[NR][NCTX] = {};
+            for (const auto& c : creatures) {
+                int r = regionOf(c);
+                bool ctx[NCTX] = {c.sawPredator, c.eating, c.attacking, c.sawSick};
+                for (int k = 0; k < NCTX; ++k) {
+                    for (int ch = 0; ch < NCHAN; ++ch) (ctx[k] ? on : off)[r][k][ch] += c.signal[ch];
+                    (ctx[k] ? non : noff)[r][k]++;
+                }
+            }
+            double sum = 0;
+            int cnt = 0;
+            for (int a = 0; a < NR; ++a)
+                for (int b = a + 1; b < NR; ++b)
+                    for (int k = 0; k < NCTX; ++k) {
+                        if (non[a][k] < 5 || noff[a][k] < 5 || non[b][k] < 5 || noff[b][k] < 5) continue;
+                        for (int ch = 0; ch < NCHAN; ++ch) {
+                            double va = on[a][k][ch] / non[a][k] - off[a][k][ch] / noff[a][k];
+                            double vb = on[b][k][ch] / non[b][k] - off[b][k][ch] / noff[b][k];
+                            sum += std::fabs(va - vb);
+                            cnt++;
+                        }
+                    }
+            return cnt ? (float)(sum / cnt) : 0.f;
+        };
+        const float W = cfg.worldW, H = cfg.worldH;
+        s.dialect = vocabDistance([&](const Creature& c) {
+            return std::min(RY - 1, (int)(c.pos.y / H * RY)) * RX + std::min(RX - 1, (int)(c.pos.x / W * RX));
+        });
+        s.dialectChance = vocabDistance([&](const Creature& c) { return (int)(mixHash(c.id, 77) % NR); });
+    }
+    if (s.prevalence > 0.25f && (history.empty() || history.back().prevalence <= 0.25f))
+        pushEvent("Épidémie : " + std::to_string((int)(100 * s.prevalence)) + " % de la population est malade");
+
     soc = SocialCounters{};
     checkMilestones(s);
     for (auto& sp : species)  // libère les génomes des espèces éteintes

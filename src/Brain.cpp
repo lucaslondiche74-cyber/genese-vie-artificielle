@@ -15,7 +15,8 @@ const char* const INPUT_NAMES[NIN] = {
     "Ouïe A", "Ouïe B", "Ouïe C",
     "Odeur dev.", "Odeur ici",
     "Plaisir", "Douleur", "Voit manger", "Voit attaquer", "Voit donner",
-    "Sorte G", "Sorte C", "Sorte D", "Sorte ici"};
+    "Sorte G", "Sorte C", "Sorte D", "Sorte ici",
+    "Malade (moi)", "Malade en vue"};
 
 const char* const OUTPUT_NAMES[NOUT] = {
     "Tourner", "Avancer", "Manger", "Attaquer", "Reproduire",

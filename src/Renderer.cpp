@@ -363,6 +363,8 @@ void Renderer::updateFoodTexture() {
         const float* L = leaf[showTruth && !w.nourishing((int)k) ? 2 : w.kind[k]];
         float r = s0.r + (L[0] - s0.r) * tp, g = s0.g + (L[1] - s0.g) * tp, b = s0.b + (L[2] - s0.b) * tp;
         r += (fleshR - r) * tm; g += (fleshG - g) * tm; b += (fleshB - b) * tm;
+        float tmn = 0.85f * w.mountain[k];  // montagnes : gris bleuté
+        r += (92 - r) * tmn; g += (98 - g) * tmn; b += (118 - b) * tmn;
         float tc = 0.45f * w.cover[k];  // fourrés : vert sombre bleuté
         r += (10 - r) * tc; g += (60 - g) * tc; b += (50 - b) * tc;
         float tk = 0.35f * std::min(1.f, w.marks[k] / w.cfg.markMax);  // marques au sol : violet
@@ -402,6 +404,7 @@ void Renderer::drawCreature(const Creature& c, bool detail) {
     else sprite(SPR_NOSE, p, half, deg, WHITE);
     if (c.attacking) sprite(SPR_RING, p, half, 0, {255, 60, 60, 255});
     else if (c.giving) sprite(SPR_RING, p, half, 0, {255, 215, 80, 255});  // don en cours
+    else if (c.infected) sprite(SPR_RING, p, half * 0.8f, 0, {150, 220, 60, 230});  // malade
 }
 
 void Renderer::drawWorld() {
@@ -522,7 +525,7 @@ void Renderer::drawObservatory(float x, float y) {
     const auto& h = w.history;
     if (h.empty()) return;
     const StatSample& s = h.back();
-    const float pw = 470, rowH = 34;
+    const float pw = 470, rowH = 30;
     struct Row {
         const char* label;
         std::string value;
@@ -544,6 +547,11 @@ void Renderer::drawObservatory(float x, float y) {
          [](const StatSample& q) { return q.signalMeaning; }, 1.f, C_SPEC},
         {"Marquage du sol", pct(s.markRate) + "  des créatures",
          [](const StatSample& q) { return q.markRate; }, 1.f, {170, 120, 240, 255}},
+        {"Maladies", fmt("%.0f %% malades", 100.0 * s.prevalence) + fmt(" · virulence %.2f", s.avgVirulence) +
+                         fmt(" · diversité %.2f", s.markerDiversity),
+         [](const StatSample& q) { return q.prevalence; }, 0.5f, {150, 220, 60, 255}},
+        {"Dialectes régionaux", fmt("écart %.3f", s.dialect) + fmt("  (hasard %.3f)", s.dialectChance),
+         [](const StatSample& q) { return q.dialectChance > 0 ? q.dialect / q.dialectChance : 0.f; }, 4.f, {255, 150, 200, 255}},
         {"Cerveau", fmt("%.1f neurones", s.avgNeurons) + fmt("  · plasticité %.2f", s.avgPlasticity),
          [](const StatSample& q) { return q.avgNeurons; }, (float)NHID_MAX, {120, 200, 255, 255}},
         {"Choix de nourriture", fmt("%.0f %% bonnes", 100.0 * s.foodChoice) + fmt(" (hasard %.0f %%)", 100.0 * s.foodChance) +
@@ -692,6 +700,8 @@ void Renderer::drawInspector(const Creature& c, Rectangle r) {
     row("Taux de mutation", fmt("%.3f", c.g.mutRate));
     row("Cerveau", std::to_string(c.g.neurons) + " neurones · plasticité " + fmt("%.2f", c.g.plasticity()));
     row("Enfance", fmt("%.0f ticks", c.g.maturity));
+    row("Immunité", fmt("type %.2f", c.g.marker) +
+                        (c.infected ? fmt(" · MALADE (virulence %.2f)", c.virulence) : (c.immune ? std::string(" · immunisé") : std::string(""))));
     row("Descendants / proies", std::to_string(c.children) + " / " + std::to_string(c.kills));
     {
         int friends = 0, foes = 0;
@@ -742,7 +752,8 @@ void Renderer::drawBrain(const Creature& c, Rectangle r) {
         }
     for (int i = 0; i < NIN; ++i) {
         DrawCircleV({xi, yIn(i)}, 5, actCol(b.in[i]));
-        text(INPUT_NAMES[i], r.x + 4, yIn(i) - 7, 12, C_DIM);
+        const float fs = std::min(12.f, hgt / (float)NIN * 1.15f);  // police adaptée à l'espacement
+        text(INPUT_NAMES[i], r.x + 4, yIn(i) - fs * 0.55f, fs, C_DIM);
     }
     for (int h = 0; h < nh; ++h) DrawCircleV({xh, yHid(h)}, 6, actCol(b.hid[h]));
     for (int o = 0; o < NOUT; ++o) {

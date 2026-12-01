@@ -40,6 +40,19 @@ struct Config {
     float regionSize = 400.f;     // taille d'une région (en unités monde)
     float flipPeriod = 2500.f;    // durée moyenne avant inversion dans une région (ticks)
     float toxicity = 0.006f;       // santé perdue par unité de plante toxique avalée
+    int toxicityRamp = 50000;      // monde jeune : les plantes développent leurs défenses peu à peu
+
+    // Géographie : chaînes de montagnes qui séparent des régions (franchissables, mais à grand-peine)
+    float mountainDrag = 0.85f;   // ralentissement max sur une crête
+    float mountainCost = 0.03f;   // énergie supplémentaire (x taille²) pour l'escalader
+
+    // Maladies : des parasites qui évoluent et visent les types immunitaires les plus courants
+    float infectRate = 0.3f;       // probabilité de contagion par tick de contact (souche parfaitement adaptée)
+    float infectWidth = 0.2f;      // spécificité : écart de type au-delà duquel la souche n'infecte plus
+    float recoveryRate = 1.f / 600.f;  // guérison (et immunité) par tick
+    float diseaseDrain = 0.012f;   // énergie perdue par tick (x virulence x taille²)
+    float diseaseHarm = 0.0008f;   // santé perdue par tick (x virulence)
+    float spillover = 2e-6f;       // apparition spontanée d'une souche (réservoir sauvage), par créature et par tick
 
     // Fourrés : refuges où les grands corps avancent mal et où l'on se cache
     float coverDrag = 0.7f;   // ralentissement max (grands corps, fourré dense)

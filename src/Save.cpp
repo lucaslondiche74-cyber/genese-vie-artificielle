@@ -11,7 +11,7 @@ namespace gen {
 namespace {
 
 constexpr char MAGIC[8] = {'G', 'E', 'N', 'E', 'S', 'E', 'S', 'V'};
-constexpr uint32_t VERSION = 1;
+constexpr uint32_t VERSION = 2;
 
 struct Writer {
     FILE* f;
@@ -98,6 +98,7 @@ bool World::save(const std::string& path, std::string* err) const {
     w.vec(fertility);
     w.vec(marks);
     w.vec(cover);
+    w.vec(mountain);
     w.vec(kind);
     w.vec(goodKind);
     w.pod(rw);
@@ -190,6 +191,7 @@ bool World::load(const std::string& path, std::string* err) {
     r.vec(fertility);
     r.vec(marks);
     r.vec(cover);
+    r.vec(mountain);
     r.vec(kind);
     r.vec(goodKind);
     r.pod(rw);
@@ -255,7 +257,7 @@ bool World::load(const std::string& path, std::string* err) {
     // Sanité minimale : tailles des champs cohérentes avec le monde
     const size_t cells = (size_t)gw * gh;
     bool sane = r.ok && plant.size() == cells && meat.size() == cells && fertility.size() == cells &&
-                marks.size() == cells && cover.size() == cells && kind.size() == cells &&
+                marks.size() == cells && cover.size() == cells && kind.size() == cells && mountain.size() == cells &&
                 goodKind.size() == (size_t)rw * rh;
     for (const auto& c : creatures)
         if (c.species < 0 || c.species >= (int)species.size()) sane = false;
