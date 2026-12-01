@@ -32,7 +32,10 @@ enum Input : int {
     IN_KIND_HERE = 36,    // sorte de plante sous soi
     IN_SICK_SELF = 37,    // je suis malade (je le ressens)
     IN_SICK_NEAR = 38,    // la créature la plus proche en vue a l'air malade
-    NIN = 39
+    IN_GAME = 39,         // 3 secteurs : petit animal le plus proche (insecte, gibier, poisson)
+    IN_WATER = 42,        // 3 rayons : eau devant
+    IN_THIRST = 45,       // soif
+    NIN = 46
 };
 
 enum Output : int {

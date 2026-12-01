@@ -57,6 +57,7 @@ struct Creature {
     bool catching = false;                   // contagion décidée en perception, appliquée ensuite
     float catchAntigen = 0.f, catchVirulence = 0.f;
     bool sawSick = false;
+    float hydration = 1.f;  // 0 = déshydraté
     bool consumed = false;       // dévoré par un prédateur (sa chair a déjà été répartie)
     int target = -1, mate = -1;  // indices valables pendant un tick
     // Observatoire : ce que la créature a vécu ce tick-ci (calculé en perception)
@@ -122,6 +123,9 @@ struct StatSample {
     int choiceSample = 0;
 
     // Maladies et diversité
+    int insects = 0, game = 0, fish = 0;   // petite faune
+    int caught[3] = {0, 0, 0};             // prises sur l'intervalle (insectes, gibier, poissons)
+    float thirsty = 0;                     // part des créatures assoiffées (hydratation < 20 %)
     float prevalence = 0;      // part des créatures malades
     float avgVirulence = 0;    // virulence moyenne des souches en circulation
     float markerDiversity = 0; // diversité des types immunitaires (0 = tous pareils, 1 = maximale)
@@ -183,6 +187,20 @@ public:
     std::vector<float> marks;  // marques déposées par les créatures (stigmergie)
     std::vector<float> cover;  // fourrés (0..1) : refuges pour les petits corps
     std::vector<float> mountain;  // crêtes (0..1) : barrières entre régions
+    std::vector<float> water;     // lacs (0..1)
+
+    // Petite faune : insectes, gibier, poissons. Pas de cerveau évolutif : des règles simples
+    // (brouter, fuir, se reproduire). C'est le « décor vivant » dont dépendent les chasseurs.
+    enum FaunaType : uint8_t { INSECT = 0, GAME = 1, FISH = 2, NFAUNA = 3 };
+    struct Fauna {
+        float x, y, vx, vy, energy;
+        int age;
+        uint32_t id;
+        uint8_t type;
+        bool alive;
+    };
+    std::vector<Fauna> fauna;
+    int faunaCount[NFAUNA] = {0, 0, 0};
     std::vector<uint8_t> kind;     // sorte de plante de chaque cellule (0 = A, 1 = B)
     std::vector<uint8_t> goodKind; // par région : la sorte actuellement nourrissante
     int rw = 1, rh = 1;            // nombre de régions
@@ -220,6 +238,13 @@ private:
     };
 
     void setupSpatialGrid();
+    void spawnFauna(int type, int n);
+    void faunaMove();          // parallèle : déplacements (fuite, broutage)
+    void faunaLife();          // séquentiel : repas, reproduction, morts
+    void buildFaunaGrid();
+    void catchFauna(int i);    // une créature attrape-t-elle un petit animal ?
+    std::vector<int> faunaCellStart, faunaCursor, faunaCellOf, faunaSorted;
+    uint32_t nextFaunaId = 1;
     void growPlants();
     void growRows(int y0, int y1);
     void buildGrid();
@@ -300,6 +325,7 @@ private:
         int attacks = 0, intraAttacks = 0, kills = 0, coopKills = 0;
         int gifts = 0, kinGifts = 0, reciprocalGifts = 0;
         int goodBites = 0, badBites = 0;
+        int caught[3] = {0, 0, 0};
     } soc;
 };
 

@@ -11,7 +11,7 @@ namespace gen {
 namespace {
 
 constexpr char MAGIC[8] = {'G', 'E', 'N', 'E', 'S', 'E', 'S', 'V'};
-constexpr uint32_t VERSION = 2;
+constexpr uint32_t VERSION = 3;
 
 struct Writer {
     FILE* f;
@@ -99,6 +99,9 @@ bool World::save(const std::string& path, std::string* err) const {
     w.vec(marks);
     w.vec(cover);
     w.vec(mountain);
+    w.vec(water);
+    w.vec(fauna);
+    w.pod(nextFaunaId);
     w.vec(kind);
     w.vec(goodKind);
     w.pod(rw);
@@ -192,6 +195,9 @@ bool World::load(const std::string& path, std::string* err) {
     r.vec(marks);
     r.vec(cover);
     r.vec(mountain);
+    r.vec(water);
+    r.vec(fauna);
+    r.pod(nextFaunaId);
     r.vec(kind);
     r.vec(goodKind);
     r.pod(rw);
@@ -257,7 +263,7 @@ bool World::load(const std::string& path, std::string* err) {
     // Sanité minimale : tailles des champs cohérentes avec le monde
     const size_t cells = (size_t)gw * gh;
     bool sane = r.ok && plant.size() == cells && meat.size() == cells && fertility.size() == cells &&
-                marks.size() == cells && cover.size() == cells && kind.size() == cells && mountain.size() == cells &&
+                marks.size() == cells && cover.size() == cells && kind.size() == cells && mountain.size() == cells && water.size() == cells &&
                 goodKind.size() == (size_t)rw * rh;
     for (const auto& c : creatures)
         if (c.species < 0 || c.species >= (int)species.size()) sane = false;
@@ -268,6 +274,9 @@ bool World::load(const std::string& path, std::string* err) {
     }
     setupSpatialGrid();
     births.clear();
+    for (int t = 0; t < NFAUNA; ++t) faunaCount[t] = 0;
+    for (const auto& f : fauna)
+        if (f.alive && f.type < NFAUNA) faunaCount[f.type]++;
     return true;
 }
 

@@ -74,6 +74,9 @@ void World::reset(uint64_t seed) {
     cover.assign((size_t)gw * gh, 0.f);
     kind.assign((size_t)gw * gh, 0);
     mountain.assign((size_t)gw * gh, 0.f);
+    water.assign((size_t)gw * gh, 0.f);
+    fauna.clear();
+    nextFaunaId = 1;
     milestones = {
         {"★ Chasse en groupe : la plupart des proies tombent sous plusieurs chasseurs"},
         {"★ Vie en groupe : les créatures recherchent leurs semblables"},
@@ -124,8 +127,14 @@ void World::reset(uint64_t seed) {
             float ridge = 1.f - std::fabs(2.f * rn - 1.f);
             mountain[k] = smoothstep01(clampf((ridge - 0.88f) / 0.07f, 0.f, 1.f));
             fertility[k] *= 1.f - 0.95f * mountain[k];
+            // Lacs : les creux d'un autre bruit ; leurs rivages sont plus fertiles
+            float ln = 0.6f * tileNoise(u * 6, v * 4, 6, 4, ns ^ 0x7feb352du) +
+                       0.4f * tileNoise(u * 12, v * 8, 12, 8, ns ^ 0x846ca68bu);
+            water[k] = smoothstep01(clampf((0.27f - ln) / 0.03f, 0.f, 1.f)) * (1.f - mountain[k]);
+            float shore = smoothstep01(clampf((0.36f - ln) / 0.09f, 0.f, 1.f)) * (1.f - water[k]);
+            fertility[k] = std::min(1.f, fertility[k] * (1.f + 0.6f * shore)) * (1.f - water[k]);
             plant[k] = fertility[k] * cfg.plantMax * 0.6f;
-            cover[k] *= 1.f - mountain[k];
+            cover[k] *= (1.f - mountain[k]) * (1.f - water[k]);
             // Sorte de plante : des taches de quelques cellules, moitié A, moitié B
             float kn = tileNoise(u * 40, v * 25, 40, 25, ns ^ 0x9e3779b9u);
             kind[k] = kn < 0.5f ? 0 : 1;
@@ -140,6 +149,12 @@ void World::reset(uint64_t seed) {
     setupSpatialGrid();
 
     spawnRandom(cfg.initialPopulation);
+    {
+        const float area = cfg.worldW * cfg.worldH / (3200.f * 2000.f);
+        spawnFauna(INSECT, (int)(1500 * area * cfg.faunaDensity));
+        spawnFauna(GAME, (int)(300 * area * cfg.faunaDensity));
+        spawnFauna(FISH, (int)(300 * area * cfg.faunaDensity));
+    }
     pushEvent("Le monde s'éveille : " + std::to_string(cfg.initialPopulation) +
               " organismes primordiaux (graine " + std::to_string(seed) + ")");
 }
@@ -329,6 +344,9 @@ void World::step() {
     growPlants();
     lap(prof.plants);
     buildGrid();
+    faunaMove();
+    faunaLife();
+    buildFaunaGrid();
     lap(prof.grid);
     const int n = (int)creatures.size();
     // Perception + cerveaux : chaque créature ne lit que l'état du monde et n'écrit
@@ -551,6 +569,45 @@ void World::sense(int i) {
     in[IN_PLEASURE] = fastTanh(c.gained / (0.02f * c.maxEnergy()));
     in[IN_PAIN] = fastTanh(c.hurt * 10.f);
     in[IN_SICK_SELF] = c.infected ? 1.f : 0.f;
+    in[IN_THIRST] = 1.f - c.hydration;
+    {  // eau devant, sur les 3 rayons
+        for (int s = 0; s < 3; ++s) {
+            float ca = std::cos(angs[s]), sa = std::sin(angs[s]), wv = 0;
+            for (float d : {0.35f, 0.75f}) {
+                Vec2 q{wrapf(c.pos.x + ca * range * d, cfg.worldW), wrapf(c.pos.y + sa * range * d, cfg.worldH)};
+                wv += water[cellIndex(q)];
+            }
+            in[IN_WATER + s] = 0.5f * wv;
+        }
+    }
+    {  // petite faune en vue : le plus proche par secteur, pondéré par ce qu'il rapporte
+        static constexpr float value[3] = {0.2f, 1.f, 0.6f};
+        float bestF[3] = {1e30f, 1e30f, 1e30f};
+        float valF[3] = {0, 0, 0};
+        int cx = std::min(sgw - 1, (int)(c.pos.x / sgCellW)), cy = std::min(sgh - 1, (int)(c.pos.y / sgCellH));
+        int rx = std::min((int)std::ceil(range / sgCellW), (sgw - 1) / 2), ry = std::min((int)std::ceil(range / sgCellH), (sgh - 1) / 2);
+        for (int dy = -ry; dy <= ry; ++dy) {
+            int yy = ((cy + dy) % sgh + sgh) % sgh;
+            for (int dx = -rx; dx <= rx; ++dx) {
+                int cell = yy * sgw + ((cx + dx) % sgw + sgw) % sgw;
+                for (int q = faunaCellStart[cell]; q < faunaCellStart[cell + 1]; ++q) {
+                    const Fauna& f = fauna[faunaSorted[q]];
+                    if (!f.alive) continue;
+                    float fx = f.x - c.pos.x, fy = f.y - c.pos.y;
+                    if (fx > cfg.worldW * 0.5f) fx -= cfg.worldW; else if (fx < -cfg.worldW * 0.5f) fx += cfg.worldW;
+                    if (fy > cfg.worldH * 0.5f) fy -= cfg.worldH; else if (fy < -cfg.worldH * 0.5f) fy += cfg.worldH;
+                    float d2 = fx * fx + fy * fy;
+                    if (d2 > range * range || d2 == 0.f) continue;
+                    float dist = std::sqrt(d2), inv = 1.f / dist;
+                    float dot = (fx * hx + fy * hy) * inv, crs = (hx * fy - hy * fx) * inv;
+                    if (dot < cosHalf) continue;
+                    int sec = dot >= cosThird ? 1 : (crs < 0.f ? 0 : 2);
+                    if (dist < bestF[sec]) { bestF[sec] = dist; valF[sec] = value[f.type]; }
+                }
+            }
+        }
+        for (int s = 0; s < 3; ++s) in[IN_GAME + s] = bestF[s] < 1e29f ? (1.f - bestF[s] / range) * valF[s] : 0.f;
+    }
     {  // ce que fait la créature la plus proche en vue (base possible de l'imitation)
         int nearest = -1;
         float nd = 1e30f;
@@ -597,6 +654,7 @@ void World::actLocal(int i) {
         c.vel *= 1.f - cfg.coverDrag * cover[here] * bulk;
     }
     c.vel *= 1.f - cfg.mountainDrag * mountain[here];  // les crêtes se franchissent à grand-peine
+    c.vel *= 1.f - cfg.swimDrag * water[here];         // on avance mal dans l'eau
     c.pos.x = wrapf(c.pos.x + std::cos(c.angle) * c.vel, cfg.worldW);
     c.pos.y = wrapf(c.pos.y + std::sin(c.angle) * c.vel, cfg.worldH);
     c.signal[0] = o[OUT_SIGNAL];
@@ -611,6 +669,28 @@ void World::actLocal(int i) {
     c.gained = 0.f;  // remis à zéro : les actions de ce tick vont les remplir
     c.hurt = 0.f;
     cost += cfg.mountainCost * mountain[here] * s2;
+
+    // Soif : l'eau s'évapore du corps (plus vite en été) ; on boit au bord de l'eau
+    {
+        float heat = 0.7f + 0.3f * seasonFactor(c.pos.y);
+        float ramp = cfg.toxicityRamp > 0 ? std::min(1.f, (float)tick / cfg.toxicityRamp) : 1.f;  // monde jeune
+        c.hydration -= cfg.thirstRate * (0.5f + 0.5f * s2) * heat * ramp;
+        float near = water[here];
+        if (near < 0.3f) {  // une cellule voisine en eau suffit pour boire
+            int gx = here % gw, gy = here / gw;
+            for (int dy = -1; dy <= 1 && near < 0.3f; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    int nk = ((gy + dy + gh) % gh) * gw + (gx + dx + gw) % gw;
+                    near = std::max(near, water[nk]);
+                }
+        }
+        if (near >= 0.3f) c.hydration += cfg.drinkRate;
+        c.hydration = clampf(c.hydration, 0.f, 1.f);
+        if (c.hydration <= 0.f) {
+            c.health -= cfg.dehydrationHarm;
+            c.hurt += cfg.dehydrationHarm;
+        }
+    }
 
     // Maladie : contagion décidée en perception, puis effets et guérison
     if (c.catching) {
@@ -689,6 +769,8 @@ void World::actShared(int i) {
         c.energy += gain;
         c.gained += gain;
     }
+
+    catchFauna(i);
 
     // Attaque. On peut encore frapper une proie tombée plus tôt dans ce même tick :
     // tous ceux qui la frappaient au moment de sa mort participeront à la curée.
@@ -1033,6 +1115,13 @@ void World::sampleStats() {
             hist[std::min(15, (int)(c.g.marker * 16.f))]++;
         }
         s.prevalence = s.pop ? (float)sick / s.pop : 0.f;
+        int th = 0;
+        for (const auto& c : creatures) th += c.hydration < 0.2f;
+        s.thirsty = s.pop ? (float)th / s.pop : 0.f;
+        s.insects = faunaCount[INSECT];
+        s.game = faunaCount[GAME];
+        s.fish = faunaCount[FISH];
+        for (int t = 0; t < 3; ++t) s.caught[t] = soc.caught[t];
         s.avgVirulence = sick ? (float)(vir / sick) : 0.f;
         double H = 0;
         for (int b = 0; b < 16; ++b)
@@ -1085,6 +1174,181 @@ void World::sampleStats() {
 
     history.push_back(s);
     if ((int)history.size() > cfg.historyCap) history.erase(history.begin(), history.begin() + cfg.historyCap / 4);
+}
+
+} // namespace gen
+
+// ===========================================================================
+// Petite faune autonome
+// ===========================================================================
+namespace gen {
+
+namespace {
+struct FaunaKind {
+    float speed, value, flee, graze, birthEnergy, startEnergy, upkeep;
+    int maxAge, baseCap;
+    bool aquatic;
+};
+//                               vitesse valeur fuite broute naissance départ entretien âge  plafond aquatique
+// Calibrage : la petite faune ne consomme qu'une petite part de la production végétale.
+constexpr FaunaKind KINDS[3] = {{1.0f,   2.f,   12.f, 0.005f, 0.4f,    0.2f,  0.0015f, 2500, 3000, false},   // insectes
+                                {2.5f,   25.f,  70.f, 0.06f,  10.f,    5.f,   0.025f,  7000, 600,  false},   // gibier
+                                {1.4f,   12.f,  25.f, 0.f,    7.f,     3.5f,  0.02f,   6000, 800,  true}};   // poissons
+}  // namespace
+
+static int faunaCap(const Config& cfg, int type) {
+    const float area = cfg.worldW * cfg.worldH / (3200.f * 2000.f);
+    return std::max(10, (int)(KINDS[type].baseCap * area * cfg.faunaDensity));
+}
+
+void World::spawnFauna(int type, int n) {
+    const FaunaKind& K = KINDS[type];
+    for (int i = 0, tries = 0; i < n && tries < n * 50; ++tries) {
+        Vec2 p{rng.range(0, cfg.worldW), rng.range(0, cfg.worldH)};
+        bool wet = water[cellIndex(p)] > 0.5f;
+        if (wet != K.aquatic) continue;
+        float a = rng.range(-PI, PI);
+        fauna.push_back({p.x, p.y, std::cos(a), std::sin(a), K.startEnergy, rng.randint(K.maxAge / 2), nextFaunaId++,
+                         (uint8_t)type, true});
+        faunaCount[type]++;
+        ++i;
+    }
+}
+
+void World::faunaMove() {
+    pool->parallelFor((int)fauna.size(), 128, [this](int b, int e) {
+        for (int i = b; i < e; ++i) {
+            Fauna& f = fauna[i];
+            if (!f.alive) continue;
+            const FaunaKind& K = KINDS[f.type];
+            Rng hr(mixHash(tick * 7 + 3, f.id));
+            // Fuite : la créature la plus proche dans le rayon de vigilance
+            float fx = 0, fy = 0, best = K.flee * K.flee;
+            bool threat = false;
+            forNeighbors({f.x, f.y}, K.flee, [&](int k) {
+                const Snap& o = snap[k];
+                Vec2 d = delta({f.x, f.y}, {o.x, o.y});
+                float d2 = d.x * d.x + d.y * d.y;
+                if (d2 < best) { best = d2; fx = -d.x; fy = -d.y; threat = true; }
+            });
+            const int here = cellIndex({f.x, f.y});
+            float speed;
+            if (threat) {
+                float l = std::sqrt(fx * fx + fy * fy) + 1e-6f;
+                f.vx = fx / l;
+                f.vy = fy / l;
+                speed = K.speed;
+            } else {  // errance, plus lente là où il y a à manger
+                float a = std::atan2(f.vy, f.vx) + hr.normal() * 0.4f;
+                f.vx = std::cos(a);
+                f.vy = std::sin(a);
+                bool food = K.aquatic || plant[here] > 1.f;
+                speed = K.speed * (food ? 0.2f : 0.6f);
+            }
+            speed *= 1.f - 0.8f * mountain[here];
+            float nx = wrapf(f.x + f.vx * speed, cfg.worldW), ny = wrapf(f.y + f.vy * speed, cfg.worldH);
+            bool wet = water[cellIndex({nx, ny})] > 0.5f;
+            if (wet == K.aquatic) { f.x = nx; f.y = ny; }
+            else { f.vx = -f.vx; f.vy = -f.vy; }  // les terrestres évitent l'eau, les poissons la quittent pas
+        }
+    });
+}
+
+void World::faunaLife() {
+    // Repas (séquentiel : les plantes sont partagées), vieillissement, reproduction, morts
+    std::vector<Fauna> born;
+    for (int t = 0; t < NFAUNA; ++t) faunaCount[t] = 0;
+    for (auto& f : fauna)
+        if (f.alive) faunaCount[f.type]++;
+    for (auto& f : fauna) {
+        if (!f.alive) continue;
+        const FaunaKind& K = KINDS[f.type];
+        f.age++;
+        f.energy -= K.upkeep;
+        int k = cellIndex({f.x, f.y});
+        if (K.aquatic) {
+            if (water[k] > 0.5f) f.energy += 0.03f;  // algues et plancton
+        } else {
+            float take = std::min(plant[k], K.graze);
+            plant[k] -= take;
+            f.energy += take;
+        }
+        if (f.energy <= 0.f || f.age > K.maxAge) {
+            f.alive = false;
+            continue;
+        }
+        if (f.energy > K.birthEnergy && faunaCount[f.type] + (int)born.size() < faunaCap(cfg, f.type)) {
+            Rng hr(mixHash(tick * 7 + 5, f.id));
+            float a = hr.range(-PI, PI);
+            f.energy *= 0.5f;
+            born.push_back({wrapf(f.x + std::cos(a) * 4.f, cfg.worldW), wrapf(f.y + std::sin(a) * 4.f, cfg.worldH),
+                            std::cos(a), std::sin(a), f.energy, 0, nextFaunaId++, f.type, true});
+        }
+    }
+    size_t i = 0;
+    while (i < fauna.size()) {
+        if (fauna[i].alive) { ++i; continue; }
+        fauna[i] = fauna.back();
+        fauna.pop_back();
+    }
+    fauna.insert(fauna.end(), born.begin(), born.end());
+    for (int t = 0; t < NFAUNA; ++t) faunaCount[t] = 0;
+    for (const auto& f : fauna) faunaCount[f.type]++;
+    // Réservoir naturel : une espèce de petite faune éteinte finit par revenir de l'extérieur
+    if (tick % 200 == 0)
+        for (int t = 0; t < NFAUNA; ++t)
+            if (faunaCount[t] < faunaCap(cfg, t) / 100) spawnFauna(t, 5);
+}
+
+void World::buildFaunaGrid() {
+    const int n = (int)fauna.size();
+    faunaCellStart.assign((size_t)sgw * sgh + 1, 0);
+    faunaCursor.resize((size_t)sgw * sgh);
+    faunaCellOf.resize(n);
+    faunaSorted.resize(n);
+    for (int i = 0; i < n; ++i) {
+        int cx = std::min(sgw - 1, (int)(fauna[i].x / sgCellW)), cy = std::min(sgh - 1, (int)(fauna[i].y / sgCellH));
+        faunaCellOf[i] = cy * sgw + cx;
+        faunaCellStart[faunaCellOf[i] + 1]++;
+    }
+    for (size_t c = 1; c < faunaCellStart.size(); ++c) faunaCellStart[c] += faunaCellStart[c - 1];
+    std::copy(faunaCellStart.begin(), faunaCellStart.end() - 1, faunaCursor.begin());
+    for (int i = 0; i < n; ++i) faunaSorted[faunaCursor[faunaCellOf[i]]++] = i;
+}
+
+void World::catchFauna(int i) {
+    Creature& c = creatures[i];
+    const float* o = c.brain.out;
+    const bool picking = o[OUT_EAT] > 0.f, hunting = o[OUT_ATTACK] > 0.f;
+    if (!picking && !hunting) return;
+    const float eM = meatEfficiency(c.g.diet);
+    if (eM < 0.05f) return;  // un herbivore strict ne digère pas les animaux
+    const float reach = c.radius() + 4.f;
+    int cx = std::min(sgw - 1, (int)(c.pos.x / sgCellW)), cy = std::min(sgh - 1, (int)(c.pos.y / sgCellH));
+    for (int dy = -1; dy <= 1; ++dy) {
+        int yy = ((cy + dy) % sgh + sgh) % sgh;
+        for (int dx = -1; dx <= 1; ++dx) {
+            int cell = yy * sgw + ((cx + dx) % sgw + sgw) % sgw;
+            for (int q = faunaCellStart[cell]; q < faunaCellStart[cell + 1]; ++q) {
+                Fauna& f = fauna[faunaSorted[q]];
+                if (!f.alive) continue;
+                if (f.type == INSECT ? !picking : !hunting) continue;  // on cueille les insectes, on chasse le reste
+                Vec2 d = delta(c.pos, {f.x, f.y});
+                if (d.x * d.x + d.y * d.y > reach * reach) continue;
+                if (f.type != INSECT) {  // le gibier et les poissons s'échappent souvent
+                    Rng hr(mixHash(tick * 7 + 11, f.id));
+                    if (hr.uniform() > 0.4f) continue;
+                }
+                f.alive = false;
+                float gain = std::min(KINDS[f.type].value * eM * cfg.meatEnergy, c.maxEnergy() - c.energy);
+                gain = std::max(0.f, gain);
+                c.energy += gain;
+                c.gained += gain;
+                soc.caught[f.type]++;
+                return;  // une prise par tick
+            }
+        }
+    }
 }
 
 } // namespace gen

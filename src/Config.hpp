@@ -54,6 +54,15 @@ struct Config {
     float diseaseHarm = 0.0008f;   // santé perdue par tick (x virulence)
     float spillover = 2e-6f;       // apparition spontanée d'une souche (réservoir sauvage), par créature et par tick
 
+    // Eau : lacs aux rivages fertiles ; il faut boire
+    float thirstRate = 0.0012f;   // hydratation perdue par tick (x (0,5 + 0,5 taille²), plus en été)
+    float drinkRate = 0.05f;      // hydratation regagnée par tick au bord de l'eau
+    float dehydrationHarm = 0.002f;  // santé perdue par tick quand on n'a plus d'eau
+    float swimDrag = 0.6f;        // ralentissement dans l'eau
+
+    // Petite faune autonome (sans cerveau évolutif) : la base de la chaîne alimentaire
+    float faunaDensity = 1.f;     // multiplicateur des effectifs
+
     // Fourrés : refuges où les grands corps avancent mal et où l'on se cache
     float coverDrag = 0.7f;   // ralentissement max (grands corps, fourré dense)
     float coverHide = 0.6f;   // réduction max de la distance à laquelle on est vu

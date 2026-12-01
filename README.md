@@ -217,6 +217,23 @@ Une énigme : les **adultes choisissent systématiquement moins bien que lorsqu'
 
 **Leçon** : tant que la nourriture est partout et qu'on peut brouter sans regarder, percevoir et penser coûtent plus qu'ils ne rapportent. L'intelligence a besoin d'un monde où **chercher, prévoir et se coordonner** paient : ressources rares, dispersées et mobiles, prédateurs durables.
 
+## Moteurs anti-déclin : montagnes, maladies, digestion généraliste
+
+- **Montagnes** : des crêtes découpent le monde en régions. On peut les franchir, mais lentement, en dépensant de l'énergie, et rien n'y pousse.
+- **Maladies évolutives** : des souches se transmettent par contact, mutent à chaque passage et infectent surtout les types immunitaires qui leur ressemblent. Être comme tout le monde devient dangereux (la reine Rouge). La guérison laisse une immunité contre la souche.
+- **Digestion généraliste** : l'efficacité vaut 1 − régime² pour les plantes et 1 − (1 − régime)² pour la viande. Être à moitié carnivore n'est plus une impasse, donc la prédation peut se réinventer.
+- **Monde jeune** : la toxicité des plantes, puis la soif, s'installent sur les 50 000 premiers ticks.
+
+**10 millions de ticks (graine 42)** : la prédation **se réinvente à plusieurs reprises** (jusqu'à 188 carnivores au tick 2 000 000, puis 138 au tick 4 500 000), les épidémies touchent de 17 à 60 % de la population, et la vie en groupe atteint 2 à 5 fois le hasard. En revanche, le cerveau reste bloqué à 6 neurones et les dialectes ne dépassent pas le hasard.
+
+## Biome riche, étape 1 : l'eau et la petite faune
+
+- **Des lacs**, aux rivages plus fertiles. **Il faut boire** : on perd de l'eau à chaque tick (davantage en été et quand on est gros), on boit au bord de l'eau, et la déshydratation blesse.
+- **Une petite faune autonome**, sans cerveau évolutif, qui broute, fuit et se reproduit. Les **insectes** se cueillent (action « manger »), le **gibier** et les **poissons** se chassent (action « attaquer ») et s'échappent souvent. Seuls ceux qui digèrent la viande en profitent. Quand une espèce de petite faune s'éteint, elle finit par revenir de l'extérieur.
+- **Nouveaux sens** : petit animal le plus proche par secteur, eau devant soi, soif.
+
+Premiers 100 000 ticks : la chaîne alimentaire se complexifie, avec **482 omnivores et 341 carnivores sur 909 créatures** (graine 42). Sur la graine 7, pour la première fois, **les cerveaux et les yeux grandissent** : 13,5 neurones et une vision de 130 à 180.
+
 ## Commandes
 
 Espace pause · `+`/`-` vitesse · `T` turbo · molette/clic droit caméra · clic inspecter · `Tab` plus longue lignée ·

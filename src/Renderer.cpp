@@ -363,6 +363,8 @@ void Renderer::updateFoodTexture() {
         const float* L = leaf[showTruth && !w.nourishing((int)k) ? 2 : w.kind[k]];
         float r = s0.r + (L[0] - s0.r) * tp, g = s0.g + (L[1] - s0.g) * tp, b = s0.b + (L[2] - s0.b) * tp;
         r += (fleshR - r) * tm; g += (fleshG - g) * tm; b += (fleshB - b) * tm;
+        float tw = w.water[k];  // lacs : bleu profond
+        r += (28 - r) * tw; g += (70 - g) * tw; b += (128 - b) * tw;
         float tmn = 0.85f * w.mountain[k];  // montagnes : gris bleuté
         r += (92 - r) * tmn; g += (98 - g) * tmn; b += (118 - b) * tmn;
         float tc = 0.45f * w.cover[k];  // fourrés : vert sombre bleuté
@@ -423,6 +425,18 @@ void Renderer::drawWorld() {
         float a0 = (c.angle - c.g.fov * 0.5f) * RAD2DEG, a1 = (c.angle + c.g.fov * 0.5f) * RAD2DEG;
         DrawCircleSector(p, c.g.sense, a0, a1, 40, {255, 255, 200, 22});
         DrawCircleSectorLines(p, c.g.sense, a0, a1, 40, {255, 255, 200, 90});
+    }
+
+    // Petite faune : insectes (points pâles), gibier (brun), poissons (argentés)
+    {
+        static const Color fc[3] = {{235, 225, 140, 200}, {170, 110, 60, 255}, {190, 215, 235, 230}};
+        static const float fr[3] = {1.2f, 2.6f, 2.0f};
+        const bool showInsects = cam.zoom > 0.4f;
+        for (const auto& f : w.fauna) {
+            if (!f.alive || (f.type == World::INSECT && !showInsects)) continue;
+            if (f.x < tl.x - 4 || f.x > br.x + 4 || f.y < tl.y - 4 || f.y > br.y + 4) continue;
+            sprite(SPR_BODY, {f.x, f.y}, fr[f.type] * SPRITE_EXTENT, 0, fc[f.type]);
+        }
     }
 
     // Niveau de détail : sous ~3 px de rayon à l'écran, les détails (nez, crocs, halo) sont invisibles.
@@ -525,7 +539,7 @@ void Renderer::drawObservatory(float x, float y) {
     const auto& h = w.history;
     if (h.empty()) return;
     const StatSample& s = h.back();
-    const float pw = 470, rowH = 30;
+    const float pw = 470, rowH = 28;
     struct Row {
         const char* label;
         std::string value;
@@ -547,6 +561,9 @@ void Renderer::drawObservatory(float x, float y) {
          [](const StatSample& q) { return q.signalMeaning; }, 1.f, C_SPEC},
         {"Marquage du sol", pct(s.markRate) + "  des créatures",
          [](const StatSample& q) { return q.markRate; }, 1.f, {170, 120, 240, 255}},
+        {"Faune", fmt("insectes %.0f", (double)s.insects) + fmt(" · gibier %.0f", (double)s.game) + fmt(" · poissons %.0f", (double)s.fish) +
+                      fmt(" · prises %.0f", (double)(s.caught[0] + s.caught[1] + s.caught[2])) + fmt(" · soif %.0f %%", 100.0 * s.thirsty),
+         [](const StatSample& q) { return (float)q.game; }, 1500.f, {170, 110, 60, 255}},
         {"Maladies", fmt("%.0f %% malades", 100.0 * s.prevalence) + fmt(" · virulence %.2f", s.avgVirulence) +
                          fmt(" · diversité %.2f", s.markerDiversity),
          [](const StatSample& q) { return q.prevalence; }, 0.5f, {150, 220, 60, 255}},
